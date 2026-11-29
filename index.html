@@ -120,7 +120,7 @@ footer{padding:0 0 30px;color:var(--muted);font-size:13px;max-width:90ch}
       <button id="csvCopy">Copy CSV</button>
       <button id="csvDl">Download CSV</button>
       <button id="pdfBtn" class="run">Export PDF</button>
-      <span class="hint" id="csvMsg">Drag across any chart to zoom; double-click to reset.</span>
+      <span class="hint" id="csvMsg">Drag a box on a chart to zoom: time zooms every chart, values zoom that chart. A flat drag zooms time only, a tall one values only. Double-click or Reset zoom to go back.</span>
     </div>
     <footer>
       <p>Model notes: rotor-reference phasor model (Sauer–Pai 6th-order stator/rotor equations), no magnetic saturation, network reactances at nominal frequency, no stator DC offset (fault currents shown are symmetrical RMS). Governor: generic isochronous PI, droop or fixed-Pm controls, or standard library models TGOV1, IEEEG1 (single shaft), GAST, GGOV1 (acceleration limiter, deadband and supervisory MW loop omitted), DEGOV1 and HYGOV. Library parameters are typical values chosen to perform sensibly on the default machine; replace them with your unit's data. Excitation: IEEE 421.5-2016 types DC1C, DC2C, DC4C, AC1C, AC2C, AC4C–AC8C, ST1C and ST3C–ST6C, plus SEXS. Each is modelled on its main voltage-regulation path (regulator, exciter or power source, saturation, rectifier regulation F<sub>EX</sub>, rate feedback, limits); OEL/UEL/SCL inputs, PSS input, load compensation and alternate gate positions are not modelled. Field current I<sub>fd</sub> is on the X<sub>adu</sub> base, so it equals E<sub>fd</sub> in steady state. Constant-power and constant-current load parts convert towards constant impedance below the V-low threshold. Time constants smaller than the timestep are raised to the timestep.</p>
@@ -377,11 +377,12 @@ function rated(m){
 // steady running slip at voltage v (motor terminal, pu) for load torque; returns null if it cannot run
 function runSlip(m,R,v){const TL=w=>m.lf/100*R.tr*shape(m,w);let lo=1e-6,hi=R.sbd;
   const g=s=>v*v*ckt(m,s).te-TL(1-s);if(g(hi)<0)return null;for(let k=0;k<80;k++){const s=(lo+hi)/2;g(s)<0?lo=s:hi=s}return(lo+hi)/2}
-// start against a stiff source (V = 1 pu, rated frequency)
+// start against a stiff source (V = 1 pu, rated frequency); motor is switched on at t = 1 s so the inrush step is visible; acc/trans are measured from switch-on
 function stiffStart(m,R,tmax=30,dt=0.002){const N=Math.round(tmax/dt),t=[],w=[],i=[],te=[],tl=[];let wr=0,k=m.method==='auto'?m.tap/100:1,acc=null,stall=null,tr=null;
   const wfin=1-(runSlip(m,R,1)??R.sbd);
+  const T0=1;for(let n=0;n*dt<T0;n++){t.push(n*dt);w.push(0);i.push(0);te.push(0);tl.push(0)}   // motor off for the first second
   for(let n=0;n<=N;n++){const s=1-wr,c=ckt(m,s),T=k*k*c.te,TLd=m.lf/100*R.tr*shape(m,wr);
-    t.push(n*dt);w.push(wr);i.push(k*k*c.i);te.push(T/R.tr);tl.push(TLd/R.tr);
+    t.push(T0+n*dt);w.push(wr);i.push(k*k*c.i);te.push(T/R.tr);tl.push(TLd/R.tr);
     if(acc===null&&wr>=wfin-0.02*(1-wfin)-0.005){acc=n*dt}
     if(m.method==='auto'&&k<1&&wr>=m.trans/100){k=1;tr=n*dt}
     const dw=(T-TLd)/(2*Math.max(m.H,0.01));wr=Math.max(0,wr+dw*dt);
@@ -447,7 +448,7 @@ const field=([id,lab,u,def])=>{
 const motHTML=`<div id="motBox"><div class="motplot"><div class="chead"><h3>Motor starts on a stiff source <span class="hint" id="mUnit"></span></h3>
  <div class="grid" style="grid-template-columns:auto auto;padding:0"><label for="mQty">Show</label><select id="mQty"><option value="i">Line current</option><option value="w">Speed</option><option value="t">Torque</option></select></div></div>
  <div class="leg mleg" id="motLeg"></div><div class="fig" id="motFig" style="height:300px"><canvas></canvas></div>
- <p class="note">Each motor started alone at rated voltage and frequency (an infinite bus), so you can compare starts and tune parameters without the generator. Tick or untick a motor to show or hide it. Motors marked “Include in islanded simulation” also start on the generator: see Outputs.</p></div>
+ <p class="note">Each motor is switched on at t = 1 s, alone, at rated voltage and frequency (an infinite bus), so you can compare starts and tune parameters without the generator. Tick or untick a motor to show or hide it. Drag a box on the plot to zoom (flat drag = time only, tall drag = values only); double-click to reset. Motors marked “Include in islanded simulation” also start on the generator: see Outputs.</p></div>
  <div class="bar" style="padding:10px 0"><button id="addMot" class="run">Add motor</button><span class="hint">Up to 8 motors. Equivalent circuit: single cage with rotor R and X varying linearly with slip from running to locked values (deep-bar effect).</span></div>
  <div class="mcards" id="motCards"></div></div>`;
 const PJ=[['name','Project name'],['client','Client number'],['task','Task number'],['doc','Document number'],['rev','Revision']];
@@ -660,7 +661,8 @@ function drawChart(c){
   const i0=Math.max(0,Math.floor(t0/dt)),i1=Math.min(n-1,Math.ceil(t1/dt));
   let lo=Infinity,hi=-Infinity;for(const [k] of c.s){const a=ch[k];for(let i=i0;i<=i1;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
   if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0;const pad=(hi-lo)*0.08||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;
-  const yt=nice(lo,hi,4);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}
+  let yt=nice(lo,hi,4);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}
+  if(c.yv){[lo,hi]=c.yv;yt=nice(lo,hi,4);yt.ticks=yt.ticks.filter(v=>v>=lo-1e-12&&v<=hi+1e-12)}
   const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
   c.g={...g,X,Y,lo,hi,sc,t0,t1,st:yt.st};
   // faults shading & event lines
@@ -674,18 +676,21 @@ function drawChart(c){
   const vis=xt.ticks.filter(v=>v>=t0-1e-9&&v<=t1+1e-9&&X(v)>g.x0+14);
   vis.forEach((v,k)=>{const last=k===vis.length-1;ctx.textAlign=last&&X(v)>g.x1-24?'right':'center';ctx.fillText(fmt(v,xt.st)+(last?' s':''),X(v),g.y1+5)});
   // traces (min/max per pixel column)
+  ctx.save();ctx.beginPath();ctx.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);ctx.clip();
   ctx.lineWidth=2;ctx.lineJoin='round';
   c.s.forEach(([k],j)=>{const a=ch[k];ctx.strokeStyle=scol(c,j);ctx.beginPath();const px=g.x1-g.x0,cnt=i1-i0;
     if(cnt<=px*2){for(let i=i0;i<=i1;i++){const xx=X(i*dt),yy=Y(a[i]*sc);i===i0?ctx.moveTo(xx,yy):ctx.lineTo(xx,yy)}}
     else{for(let p=0;p<px;p++){const s=i0+Math.floor(p*cnt/px),e=i0+Math.floor((p+1)*cnt/px);let mn=Infinity,mx=-Infinity;for(let i=s;i<=e;i++){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}
       const xx=g.x0+p+.5;p===0?ctx.moveTo(xx,Y(mn*sc)):ctx.lineTo(xx,Y(mn*sc));ctx.lineTo(xx,Y(mx*sc))}}
     ctx.stroke()});
+  ctx.restore();
   drawOverlay(c)}
 let drag=null;
 function drawOverlay(c){
   const fig=$('f_'+c.id),ov=fig.querySelectorAll('canvas')[1],dpr=devicePixelRatio||1,ctx=ov.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,ov.width,ov.height);
   if(!R||!c.g)return;const g=c.g;
-  if(drag){ctx.fillStyle='rgba(247,228,99,.12)';const a=g.X(Math.min(drag.a,drag.b)),b=g.X(Math.max(drag.a,drag.b));ctx.fillRect(a,g.y0,b-a,g.y1-g.y0)}
+  if(drag&&drag.c===c){const zx=Math.abs(drag.px1-drag.px0)>8,zy=Math.abs(drag.py1-drag.py0)>12;const a=zx?g.X(Math.min(drag.a,drag.b)):g.x0,b=zx?g.X(Math.max(drag.a,drag.b)):g.x1,ya=zy?g.Y(Math.max(drag.va,drag.vb)):g.y0,yb=zy?g.Y(Math.min(drag.va,drag.vb)):g.y1;
+    ctx.fillStyle='rgba(247,228,99,.12)';ctx.fillRect(a,ya,b-a,yb-ya);ctx.strokeStyle='rgba(247,228,99,.7)';ctx.lineWidth=1;ctx.strokeRect(a+.5,ya+.5,b-a-1,yb-ya-1)}
   const leg=$('l_'+c.id),tt=hoverT??R.ch.t[R.n-1],i=Math.max(0,Math.min(R.n-1,Math.round(tt/R.dt)));
   c.s.forEach(([k],j)=>{const v=R.ch[k][i]*g.sc;leg.querySelector(`b[data-s="${k}"]`).textContent=fmt(v,g.st/100);
     if(hoverT!=null){const x=g.X(i*R.dt),y=g.Y(v);ctx.fillStyle=scol(c,j);ctx.strokeStyle=css('--panel');ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,4.5,0,7);ctx.fill();ctx.stroke()}});
@@ -695,13 +700,15 @@ function drawOverlay(c){
 const drawAll=()=>CH.forEach(drawChart),ovAll=()=>CH.forEach(drawOverlay);
 CH.forEach(c=>{const fig=$('f_'+c.id),ov=fig.querySelectorAll('canvas')[1];
   const tAt=e=>{const r=ov.getBoundingClientRect(),g=c.g;if(!g)return null;const t=g.t0+(e.clientX-r.left-g.x0)/(g.x1-g.x0)*(g.t1-g.t0);return Math.max(g.t0,Math.min(g.t1,t))};
-  ov.addEventListener('pointermove',e=>{hoverT=tAt(e);if(drag)drag.b=hoverT;ovAll()});
+  const vAt=e=>{const r=ov.getBoundingClientRect(),g=c.g;const yy=Math.max(g.y0,Math.min(g.y1,e.clientY-r.top));return(g.lo+(g.y1-yy)/(g.y1-g.y0)*(g.hi-g.lo))/g.sc};
+  ov.addEventListener('pointermove',e=>{hoverT=tAt(e);if(drag){drag.b=hoverT;drag.vb=vAt(e)*c.g.sc;drag.px1=e.clientX;drag.py1=e.clientY}ovAll()});
   ov.addEventListener('pointerleave',()=>{if(!drag){hoverT=null;ovAll()}});
-  ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;const t=tAt(e);if(t==null)return;drag={a:t,b:t};ov.setPointerCapture(e.pointerId)});
-  ov.addEventListener('pointerup',()=>{if(!drag)return;const a=Math.min(drag.a,drag.b),b=Math.max(drag.a,drag.b);drag=null;if(b-a>R.dt*4){view=[a,b];drawAll()}else ovAll()});
+  ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;const t=tAt(e);if(t==null)return;const v=vAt(e)*c.g.sc;drag={c,a:t,b:t,va:v,vb:v,px0:e.clientX,py0:e.clientY,px1:e.clientX,py1:e.clientY};ov.setPointerCapture(e.pointerId)});
+  ov.addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=null;const zx=Math.abs(d.px1-d.px0)>8,zy=Math.abs(d.py1-d.py0)>12,a=Math.min(d.a,d.b),b=Math.max(d.a,d.b);let ch=false;
+    if(zx&&b-a>R.dt*4){view=[a,b];ch=true}if(zy){const lo=Math.min(d.va,d.vb),hi=Math.max(d.va,d.vb);if(hi-lo>1e-9){c.yv=[lo,hi];ch=true}}ch?drawAll():ovAll()});
   ov.addEventListener('dblclick',()=>{resetView()});
   new ResizeObserver(()=>drawChart(c)).observe(fig)});
-function resetView(){if(R){view=[0,R.ch.t[R.n-1]||R.p.tEnd];drawAll()}}
+function resetView(){CH.forEach(c=>c.yv=null);if(R){view=[0,R.ch.t[R.n-1]||R.p.tEnd];drawAll()}}
 $('reset').onclick=resetView;
 
 // ---------- results ----------
@@ -728,14 +735,14 @@ function run(){
   msg.push(`${(r.n-1).toLocaleString()} steps of ${p.dt*1000} ms (${p.method.toUpperCase()}) in ${ms.toFixed(0)} ms. Initial Pm ${r.Pm0.toFixed(3)} pu, Efd ${r.Efd0.toFixed(3)} pu, base current ${r.Ib.toFixed(1)} A.`);
   $('ssInfo').textContent=`Initial state: Pm ${r.Pm0.toFixed(3)} pu (${(r.Pm0*p.S).toFixed(2)} MW), Efd ${r.Efd0.toFixed(3)} pu, stator current ${(r.ch.i[0]*r.Ib).toFixed(0)} A, load-bus voltage ${r.ch.vl[0].toFixed(3)} pu.`;
   $('status').textContent=msg.join(' ');$('status').className='status'+(r.diverged||r.warn.length?' bad':'');
-  view=[0,r.ch.t[r.n-1]];motCharts();tiles();drawAll()}
+  view=[0,r.ch.t[r.n-1]];CH.forEach(c=>c.yv=null);motCharts();tiles();drawAll()}
 function motCharts(){if(!R)return;const ms=CH.find(c=>c.id==='ms'),mi=CH.find(c=>c.id==='mi');ms.s=R.motors.map((m,j)=>['ms'+j,m.name]);mi.s=R.motors.map((m,j)=>[(units==='phys'?'mia':'mip')+j,m.name]);
   for(const c of [ms,mi]){$('cw_'+c.id).hidden=!c.s.length;$('l_'+c.id).innerHTML=legHTML(c)}}
 let tm;function sched(){clearTimeout(tm);tm=setTimeout(run,350)}
 aside.addEventListener('input',e=>{if(e.target.id&&e.target.id.startsWith('p_')){sched();if(e.target.id==='p_S')renderGov();if(e.target.id==='p_kV'||e.target.id==='p_f0')renderMotors()}});
 $('run').onclick=run;
 $('preset').onchange=e=>{const P=PRESETS[e.target.value];if(!P)return;writeP(P.p);excType=P.exc;excVals[excType]=P.excP?{...P.excP}:excDef(excType);renderExc();govType=P.gov;govVals[govType]=P.govP?{...P.govP}:govDef(govType);renderGov();events=P.ev.map(x=>({...x}));renderEvents();e.target.value='';run()};
-const setU=u=>{units=u;$('uPhys').setAttribute('aria-pressed',u==='phys');$('uPu').setAttribute('aria-pressed',u==='pu');if(R){motCharts();tiles();drawAll()}if(typeof drawMot==='function')drawMot()};
+const setU=u=>{units=u;$('uPhys').setAttribute('aria-pressed',u==='phys');$('uPu').setAttribute('aria-pressed',u==='pu');CH.forEach(c=>c.yv=null);if(typeof mz!=='undefined')mz.x=mz.y=null;if(R){motCharts();tiles();drawAll()}if(typeof drawMot==='function')drawMot()};
 $('uPhys').onclick=()=>setU('phys');$('uPu').onclick=()=>setU('pu');
 
 // ---------- CSV & settings ----------
@@ -870,7 +877,7 @@ $('pdfBtn').onclick=()=>exportPdf(sayOut);$('pdfBtn2').onclick=()=>exportPdf(say
 // ---------- motors tab ----------
 let motors=[MOT.sanitize({insim:false},0)];const mCache=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-let mQty='i';
+let mQty='i';const mz={x:null,y:null};let mG=null,mdrag=null;
 const MF=[['Rating',[['hp','Rated output','HP'],['eff','Nameplate efficiency','%'],['pf','Nameplate power factor','%'],['poles','Poles',''],['H','Inertia constant H (motor + load)','s']]],
  ['Equivalent circuit (pu on motor kVA)',[['rs','Stator R<sub>s</sub>',''],['xs','Stator X<sub>s</sub>',''],['xm','Magnetising X<sub>m</sub>',''],['rr0','Rotor R<sub>r</sub> running',''],['rr1','Rotor R<sub>r</sub> locked',''],['xr0','Rotor X<sub>r</sub> running',''],['xr1','Rotor X<sub>r</sub> locked','']]],
  ['Driven load',[['load','Load torque','',[['quad','Fan / pump (∝ speed²)'],['lin','Linear (∝ speed)'],['const','Constant (conveyor, compressor)']]],['lf','Load at rated speed','% of rated torque']]],
@@ -899,7 +906,7 @@ document.addEventListener('change',e=>{const j=e.target.dataset&&e.target.datase
 document.addEventListener('click',e=>{const a=e.target.dataset&&e.target.dataset.mact;if(!a)return;const j=+e.target.closest('.mcard').dataset.j;
   if(a==='del')motors.splice(j,1);else if(a==='dup'&&motors.length<8)motors.splice(j+1,0,{...motors[j],name:motors[j].name+' (copy)'});renderMotors();sched()});
 $('addMot').onclick=()=>{if(motors.length>=8)return;motors.push(MOT.sanitize({},motors.length));renderMotors();sched()};
-$('mQty').onchange=e=>{mQty=e.target.value;drawMot()};
+$('mQty').onchange=e=>{mQty=e.target.value;mz.x=mz.y=null;drawMot()};
 function motSeries(){const kV=parseFloat($('p_kV').value)||1;return motors.map((m,j)=>({m,j,c:mCache[j]})).filter(o=>o.m.show&&o.c).map(o=>{const st=o.c.st,ia=o.c.R.S/(Math.sqrt(3)*kV);
   const y=mQty==='w'?st.w.map(v=>v*100):mQty==='t'?st.te.map(v=>v*100):units==='phys'?st.i.map(v=>v*ia):st.i;return{...o,t:st.t,y,y2:mQty==='t'?st.tl.map(v=>v*100):null}})}
 const mUnit=()=>mQty==='w'?'speed, % of synchronous':mQty==='t'?'torque, % of rated (dashed = load)':units==='phys'?'line current, A':'line current, × FLA';
@@ -909,16 +916,29 @@ function plotMot(cv,W,H,print){const x=cv.getContext('2d'),S=motSeries(),col=pri
   if(print){x.fillStyle='#111';x.font='bold 26px Helvetica,Arial,sans-serif';x.textAlign='left';x.fillText('Motor starts on a stiff source — '+mUnit(),g.x0,34)}
   if(!S.length){x.fillStyle=ink;x.font=`${fs+2}px "Red Hat Text",sans-serif`;x.textAlign='center';x.fillText('Tick “Plot” on a motor to show its start.',W/2,H/2);return}
   let t1=0,lo=0,hi=-Infinity;for(const s of S){t1=Math.max(t1,s.t[s.t.length-1]);for(const v of s.y)hi=Math.max(hi,v);if(s.y2)for(const v of s.y2)hi=Math.max(hi,v)}hi=hi*1.06||1;
-  const yt=nice(lo,hi,5),xt=nice(0,t1,Math.max(3,Math.floor((g.x1-g.x0)/(print?140:90))));hi=yt.b;const X=t=>g.x0+t/xt.b*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
+  const nx=Math.max(3,Math.floor((g.x1-g.x0)/(print?140:90)));let yt=nice(lo,hi,5),xt=nice(0,t1,nx);hi=yt.b;let ta=0,tb=xt.b;
+  if(!print&&mz.x){[ta,tb]=mz.x;xt=nice(ta,tb,nx);xt.ticks=xt.ticks.filter(v=>v>=ta-1e-9&&v<=tb+1e-9)}
+  if(!print&&mz.y){[lo,hi]=mz.y;yt=nice(lo,hi,5);yt.ticks=yt.ticks.filter(v=>v>=lo-1e-9&&v<=hi+1e-9)}
+  const X=t=>g.x0+(t-ta)/(tb-ta)*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);if(!print)mG={g,ta,tb,lo,hi,X,Y};
   x.strokeStyle=grid;x.lineWidth=print?2:1;x.fillStyle=ink;x.font=`${fs}px ${print?'Helvetica,Arial,sans-serif':'"Red Hat Mono",monospace'}`;x.textAlign='right';x.textBaseline='middle';
   for(const v of yt.ticks){const y=Math.round(Y(v))+.5;x.beginPath();x.moveTo(g.x0,y);x.lineTo(g.x1,y);x.stroke();x.fillText(fmt(v,yt.st),g.x0-8,y)}
   x.textAlign='center';x.textBaseline='top';xt.ticks.forEach((v,k)=>{if(X(v)>g.x0+10)x.fillText(fmt(v,xt.st)+(k===xt.ticks.length-1?' s':''),Math.min(X(v),g.x1-14),g.y1+6)});
-  x.lineJoin='round';for(const s of S){x.strokeStyle=col[s.j%8];x.lineWidth=print?3:2;for(const [arr,dash] of [[s.y,[]],[s.y2,print?[10,8]:[5,4]]]){if(!arr)continue;x.setLineDash(dash);x.beginPath();
+  x.save();x.beginPath();x.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);x.clip();x.lineJoin='round';for(const s of S){x.strokeStyle=col[s.j%8];x.lineWidth=print?3:2;for(const [arr,dash] of [[s.y,[]],[s.y2,print?[10,8]:[5,4]]]){if(!arr)continue;x.setLineDash(dash);x.beginPath();
     const step=Math.max(1,Math.floor(arr.length/(g.x1-g.x0)/2));for(let i=0;i<arr.length;i+=step){const xx=X(s.t[i]),yy=Y(arr[i]);i?x.lineTo(xx,yy):x.moveTo(xx,yy)}x.stroke()}x.setLineDash([])}
+  x.restore();
   if(print){let lx=g.x1;x.font='20px Helvetica,Arial,sans-serif';x.textAlign='right';x.textBaseline='alphabetic';for(let i=S.length-1;i>=0;i--){const n=S[i].m.name;x.fillStyle='#333';x.fillText(n,lx,g.y0-14);lx-=x.measureText(n).width+8;x.fillStyle=col[S[i].j%8];x.fillRect(lx-24,g.y0-22,24,5);lx-=40}}}
 function drawMot(){const fig=$('motFig');if(!fig||!fig.clientWidth)return;const cv=fig.querySelector('canvas'),d=devicePixelRatio||1,W=fig.clientWidth,H=fig.clientHeight;cv.width=W*d;cv.height=H*d;
-  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);plotMot(cv,W,H,false);$('mUnit').textContent=mUnit()}
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);plotMot(cv,W,H,false);$('mUnit').textContent=mUnit();
+  if(mdrag&&mG){const g=mG.g,zx=Math.abs(mdrag.px1-mdrag.px0)>8,zy=Math.abs(mdrag.py1-mdrag.py0)>12;const a=zx?Math.min(mdrag.x0,mdrag.x1):g.x0,b=zx?Math.max(mdrag.x0,mdrag.x1):g.x1,ya=zy?Math.min(mdrag.y0,mdrag.y1):g.y0,yb=zy?Math.max(mdrag.y0,mdrag.y1):g.y1;
+    x.fillStyle='rgba(247,228,99,.12)';x.fillRect(a,ya,b-a,yb-ya);x.strokeStyle='rgba(247,228,99,.7)';x.lineWidth=1;x.strokeRect(a+.5,ya+.5,b-a-1,yb-ya-1)}}
 new ResizeObserver(drawMot).observe($('motFig'));
+{const cv=$('motFig').querySelector('canvas');const pos=e=>{const r=cv.getBoundingClientRect(),g=mG.g;return[Math.max(g.x0,Math.min(g.x1,e.clientX-r.left)),Math.max(g.y0,Math.min(g.y1,e.clientY-r.top))]};
+  cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||!mG)return;const [px,py]=pos(e);mdrag={x0:px,y0:py,x1:px,y1:py,px0:e.clientX,py0:e.clientY,px1:e.clientX,py1:e.clientY};cv.setPointerCapture(e.pointerId)});
+  cv.addEventListener('pointermove',e=>{if(!mdrag)return;const [px,py]=pos(e);Object.assign(mdrag,{x1:px,y1:py,px1:e.clientX,py1:e.clientY});drawMot()});
+  cv.addEventListener('pointerup',()=>{if(!mdrag)return;const d=mdrag,G=mG;mdrag=null;const g=G.g,zx=Math.abs(d.px1-d.px0)>8,zy=Math.abs(d.py1-d.py0)>12;
+    const tv=px=>G.ta+(px-g.x0)/(g.x1-g.x0)*(G.tb-G.ta),vv=py=>G.lo+(g.y1-py)/(g.y1-g.y0)*(G.hi-G.lo);
+    if(zx){const a=tv(Math.min(d.x0,d.x1)),b=tv(Math.max(d.x0,d.x1));if(b-a>0.005)mz.x=[a,b]}if(zy){const lo=vv(Math.max(d.y0,d.y1)),hi=vv(Math.min(d.y0,d.y1));if(hi-lo>1e-6)mz.y=[lo,hi]}drawMot()});
+  cv.addEventListener('dblclick',()=>{mz.x=mz.y=null;drawMot()})}
 
 try{const s=localStorage.getItem('gen-transient-v1');if(s)applyCfg(JSON.parse(s),false)}catch(e){}
 renderProj();renderMotors();
