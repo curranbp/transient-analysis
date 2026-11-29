@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Islanded Generator Transients</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;500;600&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise engineering bench instrument, calm and exact.
+   IDEA: an oscillograph / disturbance-recorder printout of one machine on its own bus.
+   PICTURE: stacked, time-synchronised traces (V, f, I, P/Q, Efd) with event markers and a shared cursor.
+   COLOUR and TYPE: navy field, aqua / gold / violet traces, yellow run accent; Red Hat Display + Text, Mono for numbers.
+   LAYOUT: parameter rack on the left, traces and key results on the right; stacks below 900px. */
+:root{color-scheme:dark;--bg:#0b1433;--panel:#121d47;--panel2:#18245a;--line:#2a377a;--ink:#eef1ff;--muted:#a6afd8;--acc:#f7e463;--s1:#2fa9ae;--s2:#b8981c;--s3:#9d80f5;--fault:rgba(232,69,44,.16);--bad:#ff8a73}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1{font:800 clamp(26px,3.4vw,40px)/1.05 "Red Hat Display",sans-serif;margin:0;text-wrap:balance}
+h2{font:500 13px/1.3 "Red Hat Text";color:var(--muted);margin:0}
+.mono,.num{font-family:"Red Hat Mono",ui-monospace,monospace}
+header{padding:22px max(3vw,16px) 14px;display:flex;flex-wrap:wrap;gap:14px 28px;align-items:end;justify-content:space-between;border-bottom:1px solid var(--line)}
+header p{margin:6px 0 0;color:var(--muted);max-width:70ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input{font:inherit;color:var(--ink)}
+button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.run{background:var(--acc);color:#0b1433;border-color:var(--acc);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+select,input{background:#0d1640;border:1px solid var(--line);border-radius:6px;min-height:34px;padding:4px 8px;font-size:15px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--ink)}
+main{display:block;max-width:1400px;margin:0 auto}
+aside{padding:8px max(2vw,14px) 40px}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:0 40px;align-items:start}
+details{border-top:1px solid var(--line);padding:6px 0;margin-top:10px}
+summary{cursor:pointer;font:600 15px "Red Hat Text";padding:8px 2px;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"+";color:var(--muted)}details[open]>summary::after{content:"–"}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:4px 2px 10px}
+.grid label{font-size:14px;color:var(--ink)}
+.grid label small{color:var(--muted);font-size:13px}
+.grid input{width:96px;text-align:right;justify-self:end}.grid output{text-align:right}.grid select{width:auto;max-width:190px}
+.grid select{text-align:left}
+.note{font-size:13px;color:var(--muted);margin:2px 2px 10px}
+.simrow{display:grid;grid-template-columns:repeat(3,minmax(0,170px));gap:8px;padding:4px 0 12px}
+.simrow>div{display:grid;gap:3px}.simrow label{font-size:13px;color:var(--muted)}.simrow input,.simrow select{width:100%}.simrow input{text-align:right}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;padding:6px max(2vw,14px) 0;overflow-x:auto}
+.tabs button{flex:0 0 auto;border:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);padding:0 18px;min-height:44px;border-bottom:3px solid transparent;font-weight:500}
+.tabs button[aria-selected=true]{color:var(--ink);background:var(--panel);border-bottom-color:var(--acc)}
+.tabpanel{padding:4px 0 6px}
+h4{font:600 13px "Red Hat Text";color:var(--muted);margin:14px 2px 4px;padding-bottom:4px;border-bottom:1px dashed var(--line)}
+#ssInfo{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+#ssInfo:empty{display:none}
+.lgi{display:inline-flex;align-items:center;gap:0;cursor:pointer}.lgi input{width:16px;height:16px;margin:0 6px 0 0;min-height:0;accent-color:var(--acc)}.lgi:has(input:not(:checked)){opacity:.55}
+.divs{display:inline-flex;gap:10px;font-size:12px;color:var(--muted);margin-left:auto}.divs select{min-height:28px;padding:1px 4px;font-size:13px}.mmt{display:inline-flex;align-items:center;gap:4px;cursor:pointer}.mmt input{width:15px;height:15px;margin:0;min-height:0;accent-color:var(--acc)}
+.chead{align-items:center}
+.evtog{min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:15px}
+#motBox{grid-column:1/-1}.motplot{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px 4px;margin-top:10px}
+.mleg{margin:4px 0}.tog{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted)}.tog input{width:18px;height:18px;margin:0;min-height:0}.tog i{display:inline-block;width:14px;height:3px;border-radius:2px}
+.mcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
+.mcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.mhead{display:flex;gap:8px;align-items:center}.mhead i{flex:none;width:14px;height:14px;border-radius:3px}.mhead .mname{flex:1;font-weight:600}.mhead button{min-height:34px;padding:0 10px}
+.grid input.chk{width:22px;height:22px;justify-self:end;min-height:0}
+.mchar{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin:4px 2px 4px}.mchar dt{color:var(--muted)}.mchar dd{margin:0;text-align:right;font-family:"Red Hat Mono",monospace}
+.mchar.bad dd:last-of-type{color:var(--bad)}
+.grid input.txt{width:min(250px,100%);text-align:left}
+.fname{font:500 14px/1.4 "Red Hat Mono",monospace;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere;margin:0 0 8px}
+label.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer}
+label.btn:hover{border-color:var(--muted)}label.btn:focus-within{outline:2px solid var(--acc)}
+button.danger{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+.dblist{list-style:none;margin:6px 0 0;padding:0}.dblist li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
+.dblist li div:first-child{display:grid}.dblist b{font-weight:500;overflow-wrap:anywhere}.dblist span{font-size:13px;color:var(--muted)}.dblist li.empty{color:var(--muted);font-size:14px}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin-right:4px;white-space:nowrap}.badge.main{color:var(--s1);border-color:var(--s1)}.badge.simplified{color:var(--acc);border-color:var(--acc)}
+.ev{display:grid;grid-template-columns:62px minmax(0,1fr) 30px;gap:6px;padding:8px 0;border-top:1px dashed var(--line)}
+.ev .vals{grid-column:1/4;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.ev .vals label{font-size:12px;color:var(--muted);display:grid;gap:2px}
+.ev input{width:100%;text-align:right}
+.ev button{min-height:34px;padding:0;width:30px}
+section.out{padding:14px max(2vw,14px) 40px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile b{display:block;font:500 clamp(20px,2.2vw,26px)/1.15 "Red Hat Mono";white-space:nowrap}
+.tile span{font-size:13px;color:var(--muted)}
+.status{font-size:14px;color:var(--muted);margin:0 0 10px}
+.status.bad{color:var(--bad)}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:8px 10px 4px}
+.chead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;align-items:baseline}
+.chead h3{margin:0;font:600 15px "Red Hat Text"}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
+.leg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.leg b{font:500 13px "Red Hat Mono";color:var(--ink);margin-left:6px}
+.fig{position:relative;height:calc(170px + var(--extra,0px));touch-action:pan-y}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.hint{font-size:13px;color:var(--muted)}
+textarea{width:100%;min-height:120px;background:#0d1640;color:var(--ink);border:1px solid var(--line);border-radius:6px;font:12px "Red Hat Mono"}
+footer{padding:0 0 30px;color:var(--muted);font-size:13px;max-width:90ch}
+@media(max-width:600px){.tabs{gap:0;padding-inline:6px}.tabs button{padding:0 8px;font-size:14px}.simrow{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.fig{height:calc(150px + var(--extra,0px))}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Islanded synchronous generator transients</h1>
+    <p>One machine feeding its own bus: 6th-order machine model, AVR, governor with dead time, ZIP load through a feeder, and timed disturbances. RMS (phasor) simulation.</p>
+  </div>
+  <div class="bar">
+    <select id="preset" aria-label="Preset"><option value="">Load preset…</option><option value="diesel">Diesel genset 2.5 MVA</option><option value="gas">Gas turbine 12 MVA</option></select>
+    <div class="seg" role="group" aria-label="Units"><button id="uPhys" aria-pressed="true">kV · Hz · A</button><button id="uPu" aria-pressed="false">per unit</button></div>
+    <button class="run" id="run">Run simulation</button>
+  </div>
+</header>
+<nav class="tabs" id="tabbar" role="tablist" aria-label="Sections"></nav>
+<main>
+  <aside id="params"></aside>
+  <section class="out tabpanel" id="tp_out" role="tabpanel" aria-labelledby="t_out" hidden>
+    <div class="simrow" id="simBox" role="group" aria-label="Simulation settings"></div>
+    <p class="status" id="status">Ready.</p>
+    <div class="tiles" id="tiles"></div>
+    <div id="charts"></div>
+    <div class="bar" style="margin:6px 0 16px">
+      <label class="tog evtog"><input type="checkbox" id="evLab" checked> Event labels</label>
+      <button id="reset">Reset zoom</button>
+      <button id="csvCopy">Copy CSV</button>
+      <button id="csvDl">Download CSV</button>
+      <button id="pdfBtn" class="run">Export PDF</button>
+      <span class="hint" id="csvMsg">Drag a box on a chart to zoom: time zooms every chart, values zoom that chart. A flat drag zooms time only, a tall one values only. Double-click or Reset zoom to go back.</span>
+    </div>
+    <footer>
+      <p>Model notes: rotor-reference phasor model (Sauer–Pai 6th-order stator/rotor equations), no magnetic saturation, network reactances at nominal frequency, no stator DC offset (fault currents shown are symmetrical RMS). Governor: generic isochronous PI, droop or fixed-Pm controls, or standard library models TGOV1, IEEEG1 (single shaft), GAST, GGOV1 (acceleration limiter, deadband and supervisory MW loop omitted), DEGOV1 and HYGOV. Library parameters are typical values chosen to perform sensibly on the default machine; replace them with your unit's data. Excitation: IEEE 421.5-2016 types DC1C, DC2C, DC4C, AC1C, AC2C, AC4C–AC8C, ST1C and ST3C–ST6C, plus SEXS. Each is modelled on its main voltage-regulation path (regulator, exciter or power source, saturation, rectifier regulation F<sub>EX</sub>, rate feedback, limits); OEL/UEL/SCL inputs, PSS input, load compensation and alternate gate positions are not modelled. Field current I<sub>fd</sub> is on the X<sub>adu</sub> base, so it equals E<sub>fd</sub> in steady state. Constant-power and constant-current load parts convert towards constant impedance below the V-low threshold. Time constants smaller than the timestep are raised to the timestep.</p>
+    </footer>
+  </section>
+</main>
+<script>
+{
+// ---------- excitation system library (IEEE 421.5-2016 types + SEXS + manual) ----------
+const EXC=(()=>{
+const INF=1e9,cl=(v,lo,hi)=>v<lo?lo:v>hi?hi:v;
+function mkSE(E1,S1,E2,S2){
+  if(!(E1>0&&E2>0&&S1>0&&S2>0))return()=>0;
+  const r=Math.sqrt(S1*E1/(S2*E2));if(Math.abs(1-r)<1e-9)return()=>S1;
+  const A=(E1-r*E2)/(1-r),B=S2*E2/((E2-A)**2);return E=>E>A&&E>0?B*(E-A)**2/E:0}
+const FEX=I=>I<=0?1:I<=0.433?1-0.577*I:I<=0.75?Math.sqrt(Math.max(0,0.75-I*I)):I<=1?1.732*(1-I):0;
+// compound/potential source VE = |KP e^{jθ} V + j(KI + KP XL) I|
+function VEsrc(p,c){const th=(p.THETAP||0)*Math.PI/180,kp=p.KP||0,ki=(p.KI||0)+kp*(p.XL||0);
+  const pr=kp*Math.cos(th),pi=kp*Math.sin(th);
+  const re=pr*c.vd-pi*c.vq-ki*c.iq,im=pr*c.vq+pi*c.vd+ki*c.id;return Math.hypot(re,im)}
+// block helpers bound to one state slice
+function B(s,ds,lim,o,dt){
+  const T=t=>Math.max(t,dt);
+  return{
+   lag(i,u,Tc,lo=-INF,hi=INF){i+=o;if(!(Tc>0)){ds[i]=0;return cl(u,lo,hi)}const t=T(Tc);let d=(u-s[i])/t;if((s[i]>=hi&&d>0)||(s[i]<=lo&&d<0))d=0;ds[i]=d;lim[i]=[lo,hi];return cl(s[i],lo,hi)},
+   ll(i,u,TC,TB){i+=o;if(!(TB>0)){ds[i]=0;return u}const t=T(TB);ds[i]=(u-s[i])/t;return s[i]+(TC/t)*(u-s[i])},
+   wo(i,u,K,Tf){i+=o;if(!K){ds[i]=0;return 0}const t=T(Tf);ds[i]=(u-s[i])/t;return K*(u-s[i])/t},
+   pi(i,u,KP,KI,lo=-INF,hi=INF){i+=o;const y=KP*u+s[i];let d=KI*u;if((y>=hi&&d>0)||(y<=lo&&d<0))d=0;ds[i]=d;return cl(y,lo,hi)},
+   der(i,u,KD,TD){i+=o;if(!KD){ds[i]=0;return 0}const t=T(TD);ds[i]=(u-s[i])/t;return KD*(u-s[i])/t},
+   st(i){return s[i+o]},
+   hold(i,dir){i+=o;if(dir>0&&ds[i]>0||dir<0&&ds[i]<0)ds[i]=0},
+   set(i,d,lo=-INF,hi=INF){i+=o;if((s[i]>=hi&&d>0)||(s[i]<=lo&&d<0))d=0;ds[i]=d;lim[i]=[lo,hi];return cl(s[i],lo,hi)}};
+}
+// rotating AC exciter with rectifier (state i = VE)
+function acx(b,i,vr,p,c,SE){const vmin=p.VEMIN??0;const ve=Math.max(b.st(i),vmin);
+  const vemax=p.VFEMAX>0?Math.max(vmin,(p.VFEMAX-p.KD*c.ifd)/Math.max(p.KE+SE(ve),1e-6)):INF;
+  const vfe=p.KE*ve+SE(ve)*ve+p.KD*c.ifd;b.set(i,(vr-vfe)/Math.max(p.TE,c.dt),vmin,vemax);
+  const IN=ve>1e-6?p.KC*c.ifd/ve:1;return{efd:ve*FEX(IN),vfe,ve}}
+function acInit(p,c,SE){const g=ve=>ve*FEX(p.KC*c.ifd/ve)-c.efd;let lo=Math.max(c.efd,1e-4),hi=lo+1;
+  for(let k=0;k<60&&g(hi)<0;k++)hi*=2;for(let k=0;k<100;k++){const m=(lo+hi)/2;g(m)<0?lo=m:hi=m}
+  const ve=(lo+hi)/2;return{ve,vfe:p.KE*ve+SE(ve)*ve+p.KD*c.ifd}}
+// DC commutator exciter (state i = EFD)
+function dcx(b,i,vr,p,c,SE){const e=b.st(i);b.set(i,(vr-(p.KE+SE(e))*e)/Math.max(p.TE,c.dt));return e}
+const vfeMaxVR=(p,c,SE,ve)=>(p.VFEMAX-p.KD*c.ifd)/Math.max(p.KE+SE(ve),1e-6);
+const chk=(w,name,v,lo,hi)=>{if(v>hi+1e-6||v<lo-1e-6)w.push(`${name} initial value ${v.toFixed(3)} outside [${lo}, ${hi}]`)};
+const SEp=p=>mkSE(p.E1,p.SE1,p.E2,p.SE2);
+const satP=(e1,s1,e2,s2)=>[['E1',e1,'Saturation point E1','pu'],['SE1',s1,'S<sub>E</sub>(E1)',''],['E2',e2,'Saturation point E2','pu'],['SE2',s2,'S<sub>E</sub>(E2)','']];
+
+const M={};
+// ---------- DC types ----------
+M.DC1C={g:'DC',d:'DC commutator exciter, continuously acting regulator',fid:'main',
+ P:[['KA',46],['TA',0.06,'','s'],['TC',0,'','s'],['TB',0,'','s'],['VRMAX',1],['VRMIN',-0.9],['KE',0,'KE (0 = self-excited, auto)'],['TE',0.46,'','s'],['KF',0.1],['TF',1,'','s'],...satP(3.1,0.33,2.3,0.1)],
+ n:4,vt:false,
+ init(p,c,w){const SE=SEp(p);if(p.KE===0)p.KE=-SE(c.efd);const vr=(p.KE+SE(c.efd))*c.efd;chk(w,'VR',vr,p.VRMIN*(this.vt?c.vt:1),p.VRMAX*(this.vt?c.vt:1));
+  return{s:[vr/p.KA,vr,c.efd,c.efd],vref:c.vc+vr/p.KA}},
+ f(p,b,c){const SE=SEp(p),efd=b.st(2),vf=b.wo(3,efd,p.KF,p.TF);const a=b.ll(0,c.vref-c.vc-vf,p.TC,p.TB);
+  const k=this.vt?c.vt:1;const vr=b.lag(1,p.KA*a,p.TA,p.VRMIN*k,p.VRMAX*k);return dcx(b,2,vr,p,c,SE)}};
+M.DC2C={...M.DC1C,d:'DC commutator exciter, bus-fed regulator (limits × VT)',vt:true,
+ P:[['KA',300],['TA',0.01,'','s'],['TC',0,'','s'],['TB',0,'','s'],['VRMAX',4.95],['VRMIN',-4.9],['KE',1],['TE',1.33,'','s'],['KF',0.1],['TF',0.675,'','s'],...satP(3.05,0.279,2.29,0.117)]};
+M.DC4C={g:'DC',d:'DC commutator exciter with PID regulator (gains and ceiling sized for the default machine)',fid:'main',
+ P:[['KP',40,'PID KP'],['KI',10,'PID KI','1/s'],['KD',15,'PID KD','s'],['TD',0.05,'','s'],['KA',1],['TA',0.2,'','s'],['VRMAX',5],['VRMIN',-0.9],['KE',1],['TE',0.8,'','s'],['KF',0],['TF',1,'','s'],...satP(4.5,0.27,3.4,0.08)],
+ n:5,
+ init(p,c,w){const SE=SEp(p);const vr=(p.KE+SE(c.efd))*c.efd;chk(w,'VR',vr,p.VRMIN,p.VRMAX);return{s:[vr/p.KA,0,vr,c.efd,c.efd],vref:c.vc}},
+ f(p,b,c){const SE=SEp(p),efd=b.st(3),vf=b.wo(4,efd,p.KF,p.TF),e=c.vref-c.vc-vf;
+  const u=b.pi(0,e,p.KP,p.KI,p.VRMIN/p.KA,p.VRMAX/p.KA)+b.der(1,e,p.KD,p.TD);
+  const vr=b.lag(2,p.KA*u,p.TA,p.VRMIN,p.VRMAX);return dcx(b,3,vr,p,c,SE)}};
+// ---------- AC types ----------
+const acP=(ke,te,kc,kd,sat)=>[['KE',ke],['TE',te,'','s'],['KC',kc,'Rectifier loading KC'],['KD',kd,'Demagnetising KD'],...satP(...sat)];
+M.AC1C={g:'AC',d:'Alternator-rectifier exciter, non-controlled rectifiers',fid:'main',
+ P:[['TC',0,'','s'],['TB',0,'','s'],['KA',400],['TA',0.02,'','s'],['VAMAX',14.5],['VAMIN',-14.5],['VRMAX',6.03],['VRMIN',-5.43],['KF',0.03],['TF',1,'','s'],...acP(1,0.8,0.2,0.38,[4.18,0.1,3.14,0.03])],
+ n:4,
+ init(p,c,w){const SE=SEp(p),{ve,vfe}=acInit(p,c,SE);chk(w,'VR',vfe,p.VRMIN,p.VRMAX);const a=vfe/p.KA;chk(w,'VA',vfe,p.VAMIN,p.VAMAX);return{s:[a,vfe,ve,vfe],vref:c.vc+a}},
+ f(p,b,c){const SE=SEp(p),ve0=Math.max(b.st(2),0),vfe0=p.KE*ve0+SE(ve0)*ve0+p.KD*c.ifd;const vf=b.wo(3,vfe0,p.KF,p.TF);
+  const k=this.vt?c.vt:1,a=b.ll(0,c.vref-c.vc-vf,p.TC,p.TB),va=b.lag(1,p.KA*a,p.TA,p.VAMIN,p.VAMAX),vr=cl(va,p.VRMIN*k,p.VRMAX*k);return acx(b,2,vr,p,c,SE).efd}};
+M.AC2C={g:'AC',d:'High initial-response alternator-rectifier exciter (KB, KH, VFEMAX)',fid:'main',
+ P:[['TC',0,'','s'],['TB',0,'','s'],['KA',400],['TA',0.02,'','s'],['VAMAX',8],['VAMIN',-8],['KB',25,'Second-stage gain KB'],['KH',1,'Field current feedback KH'],['VRMAX',105],['VRMIN',-95],['VFEMAX',4.4],['KF',0.03],['TF',1,'','s'],...acP(1,0.6,0.28,0.35,[4.4,0.037,3.3,0.012])],
+ n:4,
+ init(p,c,w){const SE=SEp(p),{ve,vfe}=acInit(p,c,SE);const va=vfe/p.KB+p.KH*vfe;chk(w,'VA',va,p.VAMIN,p.VAMAX);chk(w,'VR',vfe,p.VRMIN,p.VRMAX);return{s:[va/p.KA,va,ve,vfe],vref:c.vc+va/p.KA}},
+ f(p,b,c){const SE=SEp(p),ve0=Math.max(b.st(2),0),vfe0=p.KE*ve0+SE(ve0)*ve0+p.KD*c.ifd;const vf=b.wo(3,vfe0,p.KF,p.TF);
+  const a=b.ll(0,c.vref-c.vc-vf,p.TC,p.TB),va=b.lag(1,p.KA*a,p.TA,p.VAMIN,p.VAMAX);
+  const vr=cl(p.KB*(va-p.KH*vfe0),p.VRMIN,p.VRMAX);return acx(b,2,vr,p,c,SE).efd}};
+M.AC4C={g:'AC',d:'Alternator-supplied controlled-rectifier exciter',fid:'main',
+ P:[['VIMAX',10],['VIMIN',-10],['TC',1,'','s'],['TB',10,'','s'],['KA',200],['TA',0.015,'','s'],['VRMAX',5.64],['VRMIN',-4.53],['KC',0,'Rectifier loading KC']],
+ n:2,
+ init(p,c,w){const a=c.efd/p.KA;chk(w,'VR',c.efd,p.VRMIN,p.VRMAX-p.KC*c.ifd);return{s:[a,c.efd],vref:c.vc+a}},
+ f(p,b,c){const e=cl(c.vref-c.vc,p.VIMIN,p.VIMAX),a=b.ll(0,e,p.TC,p.TB);return b.lag(1,p.KA*a,p.TA,p.VRMIN,p.VRMAX-p.KC*c.ifd)}};
+M.AC5C={g:'AC',d:'Simplified rotating-rectifier (brushless) exciter',fid:'main',
+ P:[['KA',400],['TA',0.02,'','s'],['VRMAX',7.3],['VRMIN',-7.3],['KE',1],['TE',0.8,'','s'],['KF',0.03],['TF1',1,'','s'],['TF2',0,'','s'],['TF3',0,'','s'],...satP(5.6,0.86,4.2,0.5)],
+ n:4,
+ init(p,c,w){const SE=SEp(p);const vr=(p.KE+SE(c.efd))*c.efd;chk(w,'VR',vr,p.VRMIN,p.VRMAX);return{s:[vr,c.efd,c.efd,0],vref:c.vc+vr/p.KA}},
+ f(p,b,c){const SE=SEp(p),efd=b.st(1),f1=b.wo(2,efd,p.KF,p.TF1),vf=b.ll(3,f1,p.TF3,p.TF2);
+  const vr=b.lag(0,p.KA*(c.vref-c.vc-vf),p.TA,p.VRMIN,p.VRMAX);return dcx(b,1,vr,p,c,SE)}};
+M.AC6C={g:'AC',d:'Alternator-rectifier exciter, system-supplied regulator (VH limiter omitted)',fid:'main',
+ P:[['KA',536],['TA',0.086,'','s'],['TK',0.18,'','s'],['TC',3,'','s'],['TB',9,'','s'],['VAMAX',75],['VAMIN',-75],['VRMAX',44],['VRMIN',-36],...acP(1.6,1,0.173,1.91,[7.4,0.214,5.55,0.044])],
+ n:3,
+ init(p,c,w){const SE=SEp(p),{ve,vfe}=acInit(p,c,SE);chk(w,'VR',vfe,p.VRMIN*c.vt,p.VRMAX*c.vt);const e=vfe/p.KA;return{s:[e,vfe,ve],vref:c.vc+e}},
+ f(p,b,c){const SE=SEp(p),e=c.vref-c.vc,x=b.st(0);b.set(0,(e-x)/Math.max(p.TA,c.dt));
+  const va=cl(p.KA*(x+(p.TK/Math.max(p.TA,c.dt))*(e-x)),p.VAMIN,p.VAMAX);const vr=cl(b.ll(1,va,p.TC,p.TB),p.VRMIN*c.vt,p.VRMAX*c.vt);
+  return acx(b,2,vr,p,c,SE).efd}};
+M.AC7C={g:'AC',d:'Alternator-rectifier exciter, PID + inner PI, bus-fed power stage',fid:'main',
+ P:[['KPR',4.24],['KIR',4.24,'','1/s'],['KDR',0,'','s'],['TDR',0,'','s'],['VRMAX',5.79],['VRMIN',-5.79],['KPA',65.36],['KIA',59.69,'','1/s'],['VAMAX',1],['VAMIN',-0.95],['KP',4.96,'Power stage gain KP'],['KF1',0.212],['KF2',0],['KF3',0],['TF',1,'','s'],['VFEMAX',6.9],['VEMIN',0],...acP(1,1.1,0.18,0.02,[6.3,0.44,3.02,0.075])],
+ n:5,
+ init(p,c,w){const SE=SEp(p),{ve,vfe}=acInit(p,c,SE);const va=vfe/(p.KP*c.vt);chk(w,'VA',va,p.VAMIN,p.VAMAX);const u1=p.KF1*c.efd+p.KF2*vfe;chk(w,'VR',u1,p.VRMIN,p.VRMAX);return{s:[u1,0,va,ve,c.efd],vref:c.vc}},
+ f(p,b,c){const SE=SEp(p),ve0=Math.max(b.st(3),p.VEMIN),vfe0=p.KE*ve0+SE(ve0)*ve0+p.KD*c.ifd,efd0=ve0*FEX(p.KC*c.ifd/ve0);
+  const e=c.vref-c.vc,u1=cl(b.pi(0,e,p.KPR,p.KIR,p.VRMIN,p.VRMAX)+b.der(1,e,p.KDR,p.TDR),p.VRMIN,p.VRMAX);
+  const u2=u1-p.KF1*efd0-p.KF2*vfe0-b.wo(4,efd0,p.KF3,p.TF);const va=b.pi(2,u2,p.KPA,p.KIA,p.VAMIN,p.VAMAX);
+  if(va>=p.VAMAX)b.hold(0,1);else if(va<=p.VAMIN)b.hold(0,-1);
+  const vr=va*p.KP*c.vt;return acx(b,3,vr,p,c,SE).efd}};
+M.AC8C={g:'AC',d:'Alternator-rectifier exciter with PID regulator',fid:'main',
+ P:[['KPR',80],['KIR',5,'','1/s'],['KDR',10,'','s'],['TDR',0.1,'','s'],['KA',1],['TA',0,'','s'],['VRMAX',35],['VRMIN',0],['VFEMAX',99],['VEMIN',0],...acP(1,1.2,0.55,1.1,[6.5,0.3,9,3])],
+ n:4,vt:false,
+ init(p,c,w){const SE=SEp(p),{ve,vfe}=acInit(p,c,SE);const k=this.vt?c.vt:1;chk(w,'VR',vfe,p.VRMIN*k,p.VRMAX*k);return{s:[vfe/p.KA,0,vfe,ve],vref:c.vc}},
+ f(p,b,c){const SE=SEp(p),k=this.vt?c.vt:1,e=c.vref-c.vc;const u=b.pi(0,e,p.KPR,p.KIR,p.VRMIN*k/p.KA,p.VRMAX*k/p.KA)+b.der(1,e,p.KDR,p.TDR);
+  const ve0=Math.max(b.st(3),p.VEMIN);const vr=b.lag(2,p.KA*u,p.TA,p.VRMIN*k,p.VRMAX*k);return acx(b,3,vr,p,c,SE).efd}};
+// ---------- ST types ----------
+M.ST1C={g:'ST',d:'Potential-source controlled-rectifier exciter',fid:'main',
+ P:[['VIMAX',999],['VIMIN',-999],['TC',1,'','s'],['TB',10,'','s'],['TC1',0,'','s'],['TB1',0,'','s'],['KA',210],['TA',0,'','s'],['VAMAX',999],['VAMIN',-999],['VRMAX',6.43],['VRMIN',-6],['KC',0.038,'Rectifier loading KC'],['KF',0],['TF',1,'','s']],
+ n:4,
+ init(p,c,w){chk(w,'EFD',c.efd,p.VRMIN*c.vt,p.VRMAX*c.vt-p.KC*c.ifd);const a=c.efd/p.KA;return{s:[a,a,c.efd,c.efd],vref:c.vc+a}},
+ f(p,b,c){const ef=cl(b.st(2),p.VRMIN*c.vt,p.VRMAX*c.vt-p.KC*c.ifd),vf=b.wo(3,ef,p.KF,p.TF);
+  let a=b.ll(0,cl(c.vref-c.vc-vf,p.VIMIN,p.VIMAX),p.TC,p.TB);a=b.ll(1,a,p.TC1,p.TB1);
+  const va=b.lag(2,p.KA*a,p.KF?Math.max(p.TA,c.dt):p.TA,p.VAMIN,p.VAMAX);return cl(va,p.VRMIN*c.vt,p.VRMAX*c.vt-p.KC*c.ifd)}};
+M.ST3C={g:'ST',d:'Potential- or compound-source controlled-rectifier exciter, inner field-voltage loop',fid:'main',
+ P:[['VIMAX',0.2],['VIMIN',-0.2],['TC',1,'','s'],['TB',10,'','s'],['KA',200],['TA',0,'','s'],['VRMAX',10],['VRMIN',-10],['KM',7.93,'Inner loop gain KM'],['TM',0.4,'','s'],['VMMAX',1],['VMMIN',0],['KG',1],['VGMAX',5.8],['KP',6.15,'Potential source KP'],['THETAP',0,'θP','deg'],['KI',0,'Current source KI'],['XL',0.081],['KC',0.2,'Rectifier loading KC'],['VBMAX',6.9]],
+ n:3,
+ init(p,c,w){const VE=VEsrc(p,c),vb=Math.min(VE*FEX(p.KC*c.ifd/Math.max(VE,1e-6)),p.VBMAX),vm=c.efd/Math.max(vb,1e-6);chk(w,'VM',vm,p.VMMIN,p.VMMAX);
+  const vr=vm/p.KM+Math.min(p.KG*c.efd,p.VGMAX);chk(w,'VR',vr,p.VRMIN,p.VRMAX);const a=vr/p.KA;chk(w,'Verr',a,p.VIMIN,p.VIMAX);return{s:[a,vr,vm],vref:c.vc+a}},
+ f(p,b,c){const VE=VEsrc(p,c),vb=Math.min(VE*FEX(p.KC*c.ifd/Math.max(VE,1e-6)),p.VBMAX);const efd0=vb*cl(b.st(2),p.VMMIN,p.VMMAX);
+  const a=b.ll(0,cl(c.vref-c.vc,p.VIMIN,p.VIMAX),p.TC,p.TB),vr=b.lag(1,p.KA*a,p.TA,p.VRMIN,p.VRMAX);
+  const vm=b.lag(2,p.KM*(vr-Math.min(p.KG*efd0,p.VGMAX)),p.TM,p.VMMIN,p.VMMAX);return vb*vm}};
+M.ST4C={g:'ST',d:'Potential- or compound-source controlled-rectifier exciter, PI regulators',fid:'main',
+ P:[['KPR',10.75],['KIR',10.75,'','1/s'],['TA',0.02,'','s'],['VRMAX',1],['VRMIN',-0.87],['KPM',1],['KIM',0,'','1/s'],['VMMAX',1],['VMMIN',-0.87],['KG',0],['KP',9.3,'Potential source KP'],['THETAP',0,'θP','deg'],['KI',0,'Current source KI'],['XL',0.124],['KC',0.113,'Rectifier loading KC'],['VBMAX',11.63]],
+ n:3,
+ init(p,c,w){const VE=VEsrc(p,c),vb=Math.min(VE*FEX(p.KC*c.ifd/Math.max(VE,1e-6)),p.VBMAX),vm=c.efd/Math.max(vb,1e-6);chk(w,'VM',vm,p.VMMIN,p.VMMAX);
+  const vr=(p.KPM>0?vm/p.KPM:0)+p.KG*c.efd;chk(w,'VR',vr,p.VRMIN,p.VRMAX);const s2=p.KPM>0?0:vm;return{s:[vr,vr,s2],vref:c.vc}},
+ f(p,b,c){const VE=VEsrc(p,c),vb=Math.min(VE*FEX(p.KC*c.ifd/Math.max(VE,1e-6)),p.VBMAX);
+  const u=b.pi(0,c.vref-c.vc,p.KPR,p.KIR,p.VRMIN,p.VRMAX),vr=b.lag(1,u,p.TA,p.VRMIN,p.VRMAX);
+  // efd = vb*vm, vm = KPM*(vr - KG*efd) + x  → solve the algebraic loop
+  const x=b.st(2);let vm=(p.KPM*vr+x)/(1+vb*p.KPM*p.KG);vm=cl(vm,p.VMMIN,p.VMMAX);const efd=vb*vm;b.pi(2,vr-p.KG*efd,0,p.KIM);return efd}};
+M.ST5C={g:'ST',d:'Static exciter with lead-lag regulator (OEL/UEL alternate paths omitted)',fid:'main',
+ P:[['TC1',0.8,'','s'],['TB1',6,'','s'],['TC2',0.08,'','s'],['TB2',0.01,'','s'],['KR',200],['T1',0.004,'','s'],['VRMAX',5],['VRMIN',-4],['KC',0.004,'Rectifier loading KC']],
+ n:3,
+ init(p,c,w){chk(w,'EFD',c.efd,p.VRMIN*c.vt,p.VRMAX*c.vt-p.KC*c.ifd);const a=c.efd/p.KR;return{s:[a,a,c.efd],vref:c.vc+a}},
+ f(p,b,c){let a=b.ll(0,c.vref-c.vc,p.TC1,p.TB1);a=b.ll(1,a,p.TC2,p.TB2);const lo=p.VRMIN*c.vt,hi=p.VRMAX*c.vt-p.KC*c.ifd;
+  return b.lag(2,cl(p.KR*a,lo,hi),p.T1,lo,hi)}};
+M.ST6C={g:'ST',d:'Static exciter, PI regulator with inner field-voltage loop (ceilings sized for the default machine; KLR limiter omitted)',fid:'main',
+ P:[['KPA',18.038],['KIA',45.094,'','1/s'],['KDA',0,'','s'],['TDA',0,'','s'],['VAMAX',8],['VAMIN',-3.85],['KFF',1],['KM',1],['KG',1],['TG',0.02,'','s'],['VRMAX',8],['VRMIN',-3.85]],
+ n:3,
+ init(p,c,w){const x=c.efd/p.KM,va=(x+p.KG*c.efd)/p.KFF;chk(w,'VA',va,p.VAMIN,p.VAMAX);chk(w,'EFD',c.efd,p.VRMIN*c.vt,p.VRMAX*c.vt);return{s:[va,0,p.KG*c.efd],vref:c.vc}},
+ f(p,b,c){const e=c.vref-c.vc,va=cl(b.pi(0,e,p.KPA,p.KIA,p.VAMIN,p.VAMAX)+b.der(1,e,p.KDA,p.TDA),p.VAMIN,p.VAMAX);
+  const efd=cl(p.KM*(p.KFF*va-b.st(2)),p.VRMIN*c.vt,p.VRMAX*c.vt);b.set(2,(p.KG*efd-b.st(2))/Math.max(p.TG,c.dt));return efd}};
+// ---------- other ----------
+M.SEXS={g:'Other',d:'Simplified excitation system (not an IEEE 421.5 type)',fid:'main',
+ P:[['K',120],['TC',1,'','s'],['TB',8,'','s'],['TE',0.06,'','s'],['EMAX',4.5],['EMIN',0]],
+ n:2,
+ init(p,c,w){chk(w,'EFD',c.efd,p.EMIN,p.EMAX);const a=c.efd/p.K;return{s:[a,c.efd],vref:c.vc+a}},
+ f(p,b,c){const a=b.ll(0,c.vref-c.vc,p.TC,p.TB);return b.lag(1,p.K*a,p.TE,p.EMIN,p.EMAX)}};
+M.MANUAL={g:'Other',d:'Manual: field voltage held at its initial value',fid:'main',P:[],n:0,
+ init(p,c){return{s:[],vref:c.vc,efd:c.efd}},f(p,b,c){return c.efd0}};
+return{M,FEX,mkSE,B};
+})();
+
+// ---------- governor / prime-mover library ----------
+// c: {w, dw, we (speed-ref error), pe, dP, dt, del (delayed signal), nd}
+// init(p,c,w) → {s, ctx};  f(p,b,c,ctx) → {pm, sig}
+const GOV=(()=>{
+const INF=1e9,cl=(v,lo,hi)=>v<lo?lo:v>hi?hi:v;
+const chk=(w,name,v,lo,hi)=>{if(v>hi+1e-6||v<lo-1e-6)w.push(`${name} initial value ${v.toFixed(3)} outside [${lo}, ${hi}]`)};
+const M={};
+// ---- generic ----
+M.ISO={g:'Generic',d:'Isochronous PI speed control → actuator lag → dead time → engine lag',td:p=>p.TD,
+ P:[['KP',12,'PI gain Kp','pu/pu'],['KI',25,'PI gain Ki','1/s'],['TA',0.05,'Actuator lag','s'],['TD',0.025,'Engine dead time','s'],['TT',0.15,'Engine/turbine lag','s'],['PMAX',0.9,'P<sub>max</sub>','pu'],['PMIN',0,'P<sub>min</sub>','pu']],
+ n:3,init(p,c,w){chk(w,'Pm',c.pm,p.PMIN,p.PMAX);return{s:[c.pm,c.pm,c.pm],ctx:{}}},
+ f(p,b,c){const pc=b.pi(0,c.we,p.KP,p.KI,p.PMIN-c.dP,p.PMAX-c.dP)+c.dP,pa=b.lag(1,cl(pc,p.PMIN,p.PMAX),p.TA);return{sig:pa,pm:b.lag(2,c.nd?c.del:pa,p.TT)}}};
+M.DROOP={g:'Generic',d:'Proportional droop → actuator lag → dead time → engine lag',td:p=>p.TD,
+ P:[['R',0.05,'Droop R','pu'],['TA',0.05,'Actuator lag','s'],['TD',0.025,'Engine dead time','s'],['TT',0.15,'Engine/turbine lag','s'],['PMAX',0.9,'P<sub>max</sub>','pu'],['PMIN',0,'P<sub>min</sub>','pu']],
+ n:2,init(p,c,w){chk(w,'Pm',c.pm,p.PMIN,p.PMAX);return{s:[c.pm,c.pm],ctx:{pref:c.pm}}},
+ f(p,b,c,x){const pa=b.lag(0,cl(x.pref+c.dP+c.we/p.R,p.PMIN,p.PMAX),p.TA);return{sig:pa,pm:b.lag(1,c.nd?c.del:pa,p.TT)}}};
+M.FIXED={g:'Generic',d:'No speed control: mechanical power held at its initial value (plus any P-setpoint events)',
+ P:[],n:0,init(p,c){return{s:[],ctx:{pref:c.pm}}},f(p,b,c,x){return{sig:0,pm:x.pref+c.dP}}};
+// ---- standard library ----
+M.TGOV1={g:'Lib',d:'Steam turbine-governor: droop, valve lag with limits, reheater lead-lag, turbine damping',
+ P:[['R',0.05,'Droop R','pu'],['T1',0.2,'Valve T<sub>1</sub>','s'],['VMAX',1,'V<sub>max</sub>','pu'],['VMIN',0,'V<sub>min</sub>','pu'],['T2',0.3,'Lead T<sub>2</sub>','s'],['T3',1,'Lag T<sub>3</sub>','s'],['DT',0,'Turbine damping D<sub>t</sub>','pu']],
+ n:2,init(p,c,w){chk(w,'Valve',c.pm,p.VMIN,p.VMAX);return{s:[c.pm,c.pm],ctx:{pref:c.pm}}},
+ f(p,b,c,x){const v=b.lag(0,x.pref+c.dP+c.we/p.R,p.T1,p.VMIN,p.VMAX);return{sig:0,pm:b.ll(1,v,p.T2,p.T3)-p.DT*c.dw}}};
+M.IEEEG1={g:'Lib',d:'IEEE type 1 steam turbine-governor: lead-lag, rate-limited valve servo, four turbine stages (single shaft)',
+ P:[['K',20,'Gain K (1/R)','pu'],['T1',0.1,'Lag T<sub>1</sub>','s'],['T2',0,'Lead T<sub>2</sub>','s'],['T3',0.1,'Servo T<sub>3</sub>','s'],['UO',1,'Max valve opening rate U<sub>o</sub>','pu/s'],['UC',-1,'Max valve closing rate U<sub>c</sub>','pu/s'],['PMAX',1,'P<sub>max</sub>','pu'],['PMIN',0,'P<sub>min</sub>','pu'],
+  ['T4',0.2,'Steam chest T<sub>4</sub>','s'],['K1',0.6,'Fraction K<sub>1</sub>'],['T5',1.5,'Reheater T<sub>5</sub>','s'],['K3',0.4,'Fraction K<sub>3</sub>'],['T6',0.5,'Crossover T<sub>6</sub>','s'],['K5',0,'Fraction K<sub>5</sub>'],['T7',0,'T<sub>7</sub>','s'],['K7',0,'Fraction K<sub>7</sub>']],
+ n:6,init(p,c,w){const k=p.K1+p.K3+p.K5+p.K7;if(Math.abs(k-1)>1e-3)w.push(`turbine fractions K1+K3+K5+K7 = ${k.toFixed(3)}, expected 1`);const v=c.pm/(k||1);chk(w,'Valve',v,p.PMIN,p.PMAX);return{s:[0,v,v,v,v,v],ctx:{pref:v}}},
+ f(p,b,c,x){const a=p.K*b.ll(0,c.we,p.T2,p.T1),pv=b.st(1);b.set(1,cl((x.pref+c.dP+a-pv)/Math.max(p.T3,c.dt),p.UC,p.UO),p.PMIN,p.PMAX);const P=cl(pv,p.PMIN,p.PMAX);
+  const x4=b.lag(2,P,p.T4),x5=b.lag(3,x4,p.T5),x6=b.lag(4,x5,p.T6),x7=b.lag(5,x6,p.T7);return{sig:0,pm:p.K1*x4+p.K3*x5+p.K5*x6+p.K7*x7}}};
+M.GAST={g:'Lib',d:'Gas turbine: droop, fuel valve lag, turbine lag, exhaust-temperature (load) limit',
+ P:[['R',0.04,'Droop R','pu'],['T1',0.4,'Fuel valve T<sub>1</sub>','s'],['T2',0.1,'Turbine T<sub>2</sub>','s'],['T3',3,'Exhaust temp. T<sub>3</sub>','s'],['AT',1,'Ambient temp. load limit A<sub>T</sub>','pu'],['KT',2,'Temperature limiter gain K<sub>T</sub>'],['VMAX',1,'V<sub>max</sub>','pu'],['VMIN',0,'V<sub>min</sub>','pu'],['DTURB',0,'Turbine damping D<sub>turb</sub>','pu']],
+ n:3,init(p,c,w){chk(w,'Fuel',c.pm,p.VMIN,p.VMAX);chk(w,'Load vs AT',c.pm,-INF,p.AT);return{s:[c.pm,c.pm,c.pm],ctx:{pref:c.pm}}},
+ f(p,b,c,x){const lim=p.AT+p.KT*(p.AT-b.st(2)),g=Math.min(x.pref+c.dP+c.we/p.R,lim);const x1=b.lag(0,g,p.T1,p.VMIN,p.VMAX),x2=b.lag(1,x1,p.T2);b.lag(2,x2,p.T3);return{sig:0,pm:x2-p.DTURB*c.dw}}};
+M.GGOV1={g:'Lib',d:'General governor (GGOV1): droop on Pelec or valve, PID, load limiter, rate-limited actuator, fuel dead time, turbine lead-lag. Acceleration limiter, deadband and supervisory MW loop omitted',
+ td:p=>p.TENG,
+ P:[['R',0.04,'Droop R','pu'],['RSELECT',1,'Droop feedback (1 = Pelec, −1 = valve, 0 = isochronous)'],['TPELEC',1,'Pelec filter T<sub>pelec</sub>','s'],['MAXERR',0.05,'Max speed error','pu'],['MINERR',-0.05,'Min speed error','pu'],
+  ['KPGOV',10,'K<sub>pgov</sub>'],['KIGOV',2,'K<sub>igov</sub>','1/s'],['KDGOV',0,'K<sub>dgov</sub>','s'],['TDGOV',1,'T<sub>dgov</sub>','s'],['VMAX',1,'V<sub>max</sub>','pu'],['VMIN',0.15,'V<sub>min</sub>','pu'],['TACT',0.1,'Actuator T<sub>act</sub>','s'],['ROPEN',1,'Valve opening rate limit','pu/s'],['RCLOSE',-1,'Valve closing rate limit','pu/s'],
+  ['KTURB',1.5,'K<sub>turb</sub>'],['WFNL',0.2,'No-load fuel W<sub>fnl</sub>','pu'],['TB',0.1,'Turbine lag T<sub>b</sub>','s'],['TC',0,'Turbine lead T<sub>c</sub>','s'],['FLAG',1,'Fuel ∝ speed (1) or not (0)'],['TENG',0,'Engine dead time T<sub>eng</sub>','s'],
+  ['TFLOAD',3,'Load limiter T<sub>fload</sub>','s'],['KPLOAD',2,'K<sub>pload</sub>'],['KILOAD',0.67,'K<sub>iload</sub>','1/s'],['LDREF',1,'Load limiter reference','pu'],['DM',0,'Speed damping D<sub>m</sub>','pu']],
+ n:7,init(p,c,w){const wf=c.pm/p.KTURB+p.WFNL,v=wf;chk(w,'Valve',v,p.VMIN,p.VMAX);const fb=p.RSELECT>0?c.pe:p.RSELECT<0?v:0;
+  return{s:[c.pe,v,0,v,c.pm,wf,p.VMAX],ctx:{pref:fb}}},
+ f(p,b,c,x){const pel=b.lag(0,c.pe,p.TPELEC),v=b.st(3),fb=p.RSELECT>0?pel:p.RSELECT<0?v:0;
+  const err=cl(c.we+p.R*(x.pref+c.dP-fb)*(p.RSELECT?1:0),p.MINERR,p.MAXERR);
+  const fsrn=b.pi(1,err,p.KPGOV,p.KIGOV,p.VMIN,p.VMAX)+b.der(2,err,p.KDGOV,p.TDGOV);
+  const wfNow=p.FLAG?v*c.w:v,texm=b.lag(5,wfNow,p.TFLOAD),ul=p.LDREF-texm,fsrt=b.set(6,p.KILOAD*ul,-INF,p.VMAX)+p.KPLOAD*ul;
+  const gate=cl(Math.min(fsrn,fsrt),p.VMIN,p.VMAX);b.set(3,cl((gate-v)/Math.max(p.TACT,c.dt),p.RCLOSE,p.ROPEN),p.VMIN,p.VMAX);
+  const wf=c.nd?c.del:wfNow;return{sig:wfNow,pm:b.ll(4,p.KTURB*(wf-p.WFNL),p.TC,p.TB)-p.DM*c.dw}}};
+M.DEGOV1={g:'Lib',d:'Woodward diesel governor (DEGOV1): 2nd-order electric control box, integrating actuator, engine dead time, optional droop',
+ td:p=>p.TD,
+ P:[['T1',0.1,'Control box T<sub>1</sub>','s'],['T2',0.05,'Control box T<sub>2</sub>','s'],['T3',0.5,'Control box lead T<sub>3</sub>','s'],['K',10,'Actuator gain K'],['T4',1,'Actuator lead T<sub>4</sub>','s'],['T5',0.1,'Actuator T<sub>5</sub>','s'],['T6',0.2,'Actuator T<sub>6</sub>','s'],['TD',0.025,'Engine dead time T<sub>D</sub>','s'],['TMAX',0.9,'Throttle max','pu'],['TMIN',0,'Throttle min','pu'],['R',0,'Droop R (0 = isochronous)','pu'],['TE',0.5,'Droop feedback filter T<sub>E</sub>','s']],
+ n:6,init(p,c,w){chk(w,'Throttle',c.pm,p.TMIN,p.TMAX);return{s:[0,0,0,0,c.pm,c.pm],ctx:{pref:c.pm}}},
+ f(p,b,c,x){const T2=Math.max(p.T2,c.dt),T1=Math.max(p.T1,c.dt),v2=b.st(3),thr=cl(b.st(4)+p.K*p.T4*v2,p.TMIN,p.TMAX);
+  const fb=b.lag(5,thr,p.TE),err=c.we+p.R*(x.pref+c.dP-fb);const z1=b.st(0),z2=b.st(1);b.set(0,z2);b.set(1,(err-z1-T1*z2)/(T1*T2));const y=z1+p.T3*z2;
+  const v1=b.lag(2,y,p.T5);b.lag(3,v1,p.T6);b.set(4,p.K*v2,p.TMIN-p.K*p.T4*v2,p.TMAX-p.K*p.T4*v2);return{sig:thr,pm:(c.nd?c.del:thr)*c.w}}};
+M.HYGOV={g:'Lib',d:'Hydro turbine-governor (HYGOV): permanent and temporary droop, gate servo with rate limit, non-linear water column',
+ P:[['R',0.04,'Permanent droop R','pu'],['RT',0.3,'Temporary droop r','pu'],['TR',1.2,'Governor T<sub>r</sub>','s'],['TF',0.05,'Filter T<sub>f</sub>','s'],['TG',0.1,'Gate servo T<sub>g</sub>','s'],['VELM',0.5,'Gate velocity limit','pu/s'],['GMAX',1,'G<sub>max</sub>','pu'],['GMIN',0,'G<sub>min</sub>','pu'],['TW',0.2,'Water time constant T<sub>w</sub>','s'],['AT',1.2,'Turbine gain A<sub>t</sub>'],['DTURB',0.5,'Turbine damping D<sub>turb</sub>','pu'],['QNL',0.08,'No-load flow q<sub>NL</sub>','pu']],
+ n:4,init(p,c,w){const q=c.pm/p.AT+p.QNL;chk(w,'Gate',q,p.GMIN,p.GMAX);return{s:[0,q,q,q],ctx:{c0:q}}},
+ f(p,b,c,x){const cc=cl(b.st(0)/p.RT+b.st(1),p.GMIN,p.GMAX),e=c.we-p.R*(cc-x.c0-c.dP);const x1=b.lag(0,e,p.TF);
+  b.pi(1,x1,0,1/(p.RT*Math.max(p.TR,c.dt)),p.GMIN-x1/p.RT,p.GMAX-x1/p.RT);
+  const g=Math.max(b.set(2,cl((cc-b.st(2))/Math.max(p.TG,c.dt),-p.VELM,p.VELM),p.GMIN,p.GMAX),1e-3),q=b.st(3),h=(q/g)**2;b.set(3,(1-h)/Math.max(p.TW,c.dt));
+  return{sig:0,pm:p.AT*h*(q-p.QNL)-p.DTURB*g*c.dw}}};
+return{M};
+})();
+
+// ---------- induction motor library ----------
+// Single-cage equivalent circuit with slip-dependent rotor R and X (deep-bar approximation),
+// all impedances in pu on the motor's rated input kVA base. Mechanical: 2H dωr/dt = Te − TL.
+const MOT=(()=>{
+const DEF={name:'Motor 1',hp:200,eff:94,pf:88,poles:4,H:0.6,rs:0.012,xs:0.08,xm:3.5,rr0:0.015,rr1:0.045,xr0:0.10,xr1:0.07,
+  load:'quad',lf:80,method:'dol',tap:65,trans:90,insim:true,state:'start',tstart:2,show:true};
+const KEYS=Object.keys(DEF);
+// complex helpers [re,im]
+const cadd=(a,b)=>[a[0]+b[0],a[1]+b[1]],cmul=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]],
+  cdiv=(a,b)=>{const d=b[0]*b[0]+b[1]*b[1];return[(a[0]*b[0]+a[1]*b[1])/d,(a[1]*b[0]-a[0]*b[1])/d]},cabs=a=>Math.hypot(a[0],a[1]);
+const sClip=s=>Math.abs(s)<1e-6?(s<0?-1e-6:1e-6):s;
+// circuit at slip s, V = 1 pu: input admittance Y, air-gap torque Te (pu), stator current I1
+function ckt(m,s){s=sClip(s);const a=Math.min(1,Math.abs(s));const rr=m.rr0+(m.rr1-m.rr0)*a,xr=m.xr0+(m.xr1-m.xr0)*a;
+  const Zr=[rr/s,xr],Zm=[0,m.xm],Zp=cdiv(cmul(Zr,Zm),cadd(Zr,Zm)),Zin=cadd([m.rs,m.xs],Zp);
+  const Y=cdiv([1,0],Zin),E=cmul(Y,Zp),Ir=cdiv(E,Zr),I2=Ir[0]**2+Ir[1]**2;
+  return{Y,te:I2*rr/s,i:cabs(Y),pin:Y[0],qin:-Y[1]}}
+const shape=(m,w)=>m.load==='const'?1:m.load==='lin'?Math.max(w,0):Math.max(w,0)**2;
+function rated(m){
+  const S=m.hp*0.746/((m.eff/100)*(m.pf/100));     // kVA base
+  const pout=(m.eff/100)*(m.pf/100);                 // shaft power, pu
+  // breakdown slip and torque
+  let sbd=0.2,tbd=0;for(let s=0.002;s<=1;s+=0.002){const t=ckt(m,s).te;if(t>tbd){tbd=t;sbd=s}}
+  // full-load slip: Te(1-s)=pout
+  let lo=1e-6,hi=sbd;for(let k=0;k<80;k++){const s=(lo+hi)/2,P=ckt(m,s).te*(1-s);P<pout?lo=s:hi=s}
+  const sfl=(lo+hi)/2,fl=ckt(m,sfl),tr=fl.te,lr=ckt(m,1);
+  const ns=120*60/m.poles/(60/60);   // placeholder, replaced by caller with f0
+  return{S,pout,sfl,tr,ifl:fl.i,pffl:fl.pin/fl.i,efffl:pout/fl.pin,lra:lr.i,lrt:lr.te/tr,bdt:tbd/tr,sbd,valid:sfl<sbd*0.999&&pout<tbd}}
+// steady running slip at voltage v (motor terminal, pu) for load torque; returns null if it cannot run
+function runSlip(m,R,v){const TL=w=>m.lf/100*R.tr*shape(m,w);let lo=1e-6,hi=R.sbd;
+  const g=s=>v*v*ckt(m,s).te-TL(1-s);if(g(hi)<0)return null;for(let k=0;k<80;k++){const s=(lo+hi)/2;g(s)<0?lo=s:hi=s}return(lo+hi)/2}
+// start against a stiff source (V = 1 pu, rated frequency); motor is switched on at t = 1 s so the inrush step is visible; acc/trans are measured from switch-on
+function stiffStart(m,R,tmax=30,dt=0.002){const N=Math.round(tmax/dt),t=[],w=[],i=[],te=[],tl=[];let wr=0,k=m.method==='auto'?m.tap/100:1,acc=null,stall=null,tr=null;
+  const wfin=1-(runSlip(m,R,1)??R.sbd);
+  const T0=1;for(let n=0;n*dt<T0;n++){t.push(n*dt);w.push(0);i.push(0);te.push(0);tl.push(0)}   // motor off for the first second
+  for(let n=0;n<=N;n++){const s=1-wr,c=ckt(m,s),T=k*k*c.te,TLd=m.lf/100*R.tr*shape(m,wr);
+    t.push(T0+n*dt);w.push(wr);i.push(k*k*c.i);te.push(T/R.tr);tl.push(TLd/R.tr);
+    if(acc===null&&wr>=wfin-0.02*(1-wfin)-0.005){acc=n*dt}
+    if(m.method==='auto'&&k<1&&wr>=m.trans/100){k=1;tr=n*dt}
+    const dw=(T-TLd)/(2*Math.max(m.H,0.01));wr=Math.max(0,wr+dw*dt);
+    if(n>50&&dw<=1e-9&&wr<wfin-0.05&&(m.method!=='auto'||k===1)){stall=wr;break}
+    if(acc!==null&&n*dt>acc+1)break}
+  return{t,w,i,te,tl,acc,stall,trans:tr,wfin}}
+function sanitize(o,i){const m={...DEF,name:'Motor '+(i+1)};if(o&&typeof o==='object')for(const k of KEYS){if(!(k in o))continue;const d=DEF[k],v=o[k];
+  if(typeof d==='number'){const n=Number(v);if(isFinite(n))m[k]=n}else if(typeof d==='boolean')m[k]=v===true||v==='true'||v===1||v==='1';else m[k]=String(v)}
+  if(!['const','lin','quad'].includes(m.load))m.load='quad';if(!['dol','auto'].includes(m.method))m.method='dol';if(!['start','run'].includes(m.state))m.state='start';return m}
+return{DEF,KEYS,ckt,rated,runSlip,stiffStart,shape,sanitize};
+})();
+
+const MCOL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'],MPRINT=['#257de0','#f47230','#00a88a','#c98a00','#e0548d','#008a17','#6a4ce2','#e23b3c'];
+// ---------- parameter spec ----------
+const TABS=[['proj','Project info'],['gen','Generator'],['gov','Governor'],['avr','AVR'],['mot','Motors'],['ev','Events']],ALLTABS=[...TABS,['out','Outputs']];
+const SIM=[['tEnd','Duration','s',10],['dt','Timestep','s',0.001],['method','Integrator','',['rk4','RK4','heun','Heun (RK2)','euler','Forward Euler']]];
+const SPEC=[
+ {tab:'gen',g:'Ratings',items:[
+  ['S','Rated power','MVA',2.5],['kV','Rated voltage (L-L)','kV',4.16],['f0','Nominal frequency','Hz',60],['poles','Poles','',4],
+  ['_Ib','Rated current (derived)','A',null],['_rpm','Synchronous speed (derived)','rpm',null]]},
+ {tab:'gen',g:'Electrical (pu on machine base)',items:[
+  ['Xd','X<sub>d</sub>','pu',2.2],['Xq','X<sub>q</sub>','pu',1.1],['Xdp',"X'<sub>d</sub>",'pu',0.22],['Xqp',"X'<sub>q</sub>",'pu',0.45],
+  ['Xdpp',"X''<sub>d</sub>",'pu',0.14],['Xqpp',"X''<sub>q</sub>",'pu',0.16],['Ra','R<sub>a</sub>','pu',0.01],
+  ['Tdop',"T'<sub>do</sub>",'s',2.8],['Tqop',"T'<sub>qo</sub>",'s',0.3],['Tdopp',"T''<sub>do</sub>",'s',0.025],['Tqopp',"T''<sub>qo</sub>",'s',0.05]]},
+ {tab:'gen',g:'Mechanical',items:[
+  ['H','Inertia constant H','s',1.2],['D','Damping D','pu/pu',0],['_J','Equivalent J (derived)','kg·m²',null]]},
+ {tab:'avr',g:'Voltage sensing',items:[['Tr','Sensing T<sub>r</sub>','s',0.01]]},
+ {tab:'ev',g:'Steady-state operating point',items:[
+  ['Vset','Terminal voltage (AVR setpoint)','pu',1.0],['P0','Initial load P','MW',1.2],['Q0','Initial load Q','Mvar',0.6]],
+  note:'<p class="note" id="ssInfo"></p>'},
+ {tab:'ev',g:'Load model',items:[
+  ['zp','P: constant Z share','',0.3],['ip','P: constant I share','',0.2],['pp','P: constant P share','',0.5],
+  ['zq','Q: constant Z share','',0.5],['iq','Q: constant I share','',0.2],['pq','Q: constant P share','',0.3],
+  ['Kpf','P freq. sensitivity','pu/pu',1],['Kqf','Q freq. sensitivity','pu/pu',1],['Vlow','V-low threshold','pu',0.7]],
+  note:'<p class="note">ZIP shares are normalised to sum to 1. Load P, Q are values at 1.0 pu voltage and nominal frequency.</p>'},
+ {tab:'ev',g:'Feeder',items:[['Rl','Feeder R','Ω',0.15],['Xl','Feeder X','Ω',0.25]]},
+];
+const EVTYPES={
+ load:{n:'Load step',v:['ΔP (MW)','ΔQ (Mvar)','Duration s (0 = stays)']},
+ faultT:{n:'3-ph fault at gen terminals',v:['R<sub>f</sub> (Ω)','X<sub>f</sub> (Ω)','Duration (s)']},
+ faultL:{n:'3-ph fault at load bus',v:['R<sub>f</sub> (Ω)','X<sub>f</sub> (Ω)','Duration (s)']},
+ vref:{n:'AVR setpoint step',v:['ΔV (pu)','—','Duration s (0 = stays)']},
+ fref:{n:'Speed setpoint step',v:['Δf (Hz)','—','Duration s (0 = stays)']},
+ pref:{n:'Governor P setpoint step',v:['ΔP (MW)','—','Duration s (0 = stays)']},
+};
+const PRESETS={
+ diesel:{p:{S:2.5,kV:4.16,f0:60,poles:4,Xd:2.2,Xq:1.1,Xdp:0.22,Xqp:0.45,Xdpp:0.14,Xqpp:0.16,Ra:0.01,Tdop:2.8,Tqop:0.3,Tdopp:0.025,Tqopp:0.05,H:1.2,D:0,Vset:1,Tr:0.01,P0:1.2,Q0:0.6,Rl:0.15,Xl:0.25},
+  exc:'SEXS',excP:{K:120,TC:1,TB:8,TE:0.06,EMAX:4.5,EMIN:0},gov:'DEGOV1',govP:null,
+  ev:[{t:1,type:'load',a:0.8,b:0.4,d:0},{t:6,type:'faultL',a:0.05,b:0.05,d:0.1}]},
+ gas:{p:{S:12,kV:13.8,f0:60,poles:2,Xd:1.8,Xq:1.75,Xdp:0.25,Xqp:0.45,Xdpp:0.17,Xqpp:0.17,Ra:0.004,Tdop:6,Tqop:0.6,Tdopp:0.035,Tqopp:0.06,H:5,D:0,Vset:1,Tr:0.01,P0:6,Q0:3,Rl:0.4,Xl:1.2},
+  exc:'ST4C',excP:null,gov:'GAST',govP:{R:0.04,T1:0.4,T2:0.1,T3:3,AT:1,KT:2,VMAX:0.9,VMIN:0,DTURB:0},
+  ev:[{t:1,type:'load',a:3,b:1.2,d:0},{t:8,type:'pref',a:1.6,b:0,d:0}]},
+};
+let events=PRESETS.diesel.ev.map(e=>({...e}));
+
+// ---------- build controls ----------
+const aside=document.getElementById('params');
+const field=([id,lab,u,def])=>{
+  const L=`<label for="p_${id}">${lab}${u?` <small>${u}</small>`:''}</label>`;
+  if(Array.isArray(def)){let o='';for(let i=0;i<def.length;i+=2)o+=`<option value="${def[i]}">${def[i+1]}</option>`;return L+`<select id="p_${id}">${o}</select>`}
+  if(def===null)return L+`<output id="p_${id}" class="num" style="text-align:right"></output>`;
+  return L+`<input id="p_${id}" type="number" step="any" inputmode="decimal" value="${def}">`};
+const motHTML=`<div id="motBox"><div class="motplot"><div class="chead"><h3>Motor starts on a stiff source <span class="hint" id="mUnit"></span></h3>
+ <div class="grid" style="grid-template-columns:auto auto;padding:0"><label for="mQty">Show</label><select id="mQty"><option value="i">Line current</option><option value="w">Speed</option><option value="t">Torque</option></select></div></div>
+ <div class="leg mleg" id="motLeg"></div><div class="fig" id="motFig" style="height:300px"><canvas></canvas></div>
+ <p class="note">Each motor is switched on at t = 1 s, alone, at rated voltage and frequency (an infinite bus), so you can compare starts and tune parameters without the generator. Tick or untick a motor to show or hide it. Drag a box on the plot to zoom (flat drag = time only, tall drag = values only); double-click to reset. Motors marked “Include in islanded simulation” also start on the generator: see Outputs.</p></div>
+ <div class="bar" style="padding:10px 0"><button id="addMot" class="run">Add motor</button><span class="hint">Up to 8 motors. Equivalent circuit: single cage with rotor R and X varying linearly with slip from running to locked values (deep-bar effect).</span></div>
+ <div class="mcards" id="motCards"></div></div>`;
+const PJ=[['name','Project name'],['client','Client number'],['task','Task number'],['doc','Document number'],['rev','Revision']];
+const projHTML=`<div><h4>Project details</h4><div class="grid">${PJ.map(([k,l])=>`<label for="pj_${k}">${l}</label><input id="pj_${k}" data-pj="${k}" type="text" class="txt" autocomplete="off">`).join('')}</div>
+ <p class="note">Default file name</p><p class="fname" id="fname"></p></div>
+ <div><h4>Project file</h4><p class="note">Saves the project details and every generator, governor, AVR, load and event setting, including the values entered for each governor and AVR model type.</p>
+ <div class="grid"><label for="cfgFmt">File format</label><select id="cfgFmt"><option value="json">JSON (.json)</option><option value="csv">CSV (.csv)</option></select></div>
+ <div class="bar"><button id="cfgExport" class="run">Save project file</button><label class="btn" for="cfgImport">Open project file…</label><input type="file" id="cfgImport" accept=".json,.csv,application/json,text/csv" hidden></div>
+ <h4>Report</h4><div class="bar"><button id="pdfBtn2">Export results to PDF</button></div><p class="note" id="fileMsg" role="status"></p></div>`;
+document.getElementById("simBox").innerHTML=SIM.map(it=>`<div>${field(it)}</div>`).join('');
+document.getElementById("tabbar").innerHTML=ALLTABS.map(([k,n])=>`<button role="tab" id="t_${k}" aria-controls="tp_${k}" aria-selected="false" tabindex="-1">${n}</button>`).join('');
+aside.innerHTML=TABS.map(([k])=>`<div class="tabpanel" role="tabpanel" id="tp_${k}" aria-labelledby="t_${k}" hidden><div class="cols">${k==='mot'?motHTML:''}${k==='proj'?projHTML:''}${k==='avr'?'<div id="excBox"></div>':''}${k==='gov'?'<div id="govBox"></div>':''}${SPEC.filter(s=>s.tab===k).map(s=>`<div><h4>${s.g}</h4><div class="grid">${s.items.map(field).join('')}</div>${s.note||''}</div>`).join('')}
+ ${k==='ev'?'<div><h4>Events</h4><div id="evs"></div><div class="bar" style="padding:8px 0"><button id="addEv">Add event</button></div></div>':''}</div></div>`).join('');
+const tabBtns=[...document.getElementById("tabbar").querySelectorAll('[role=tab]')];
+function selTab(k,focus){tabBtns.forEach(b=>{const on=b.id==='t_'+k;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;document.getElementById('tp_'+b.id.slice(2)).hidden=!on;if(on&&focus)b.focus()});aside.hidden=k==='out';try{localStorage.setItem('gen-transient-tab',k)}catch(e){}}
+tabBtns.forEach((b,i)=>{b.onclick=()=>selTab(b.id.slice(2));b.onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();selTab(tabBtns[(i+d+tabBtns.length)%tabBtns.length].id.slice(2),true)}}});
+{let k='out';try{const s=localStorage.getItem('gen-transient-tab');if(s&&ALLTABS.some(t=>t[0]===s))k=s}catch(e){}selTab(k)}
+
+const $=id=>document.getElementById(id);
+function renderEvents(){
+  $('evs').innerHTML=events.map((e,i)=>{const T=EVTYPES[e.type];return `<div class="ev" data-i="${i}">
+   <input aria-label="Event time (s)" title="Time (s)" data-k="t" type="number" step="any" value="${e.t}">
+   <select aria-label="Event type" data-k="type">${Object.entries(EVTYPES).map(([k,v])=>`<option value="${k}" ${k===e.type?'selected':''}>${v.n}</option>`).join('')}</select>
+   <button aria-label="Remove event" data-rm="${i}">×</button>
+   <div class="vals">${['a','b','d'].map((k,j)=>`<label><span>${T.v[j]}</span><input data-k="${k}" type="number" step="any" value="${e[k]}" ${T.v[j]==='—'?'disabled':''}></label>`).join('')}</div></div>`}).join('')||'<p class="note">No events — the simulation will hold steady state.</p>';
+}
+renderEvents();
+$('evs').addEventListener('input',ev=>{const r=ev.target.closest('.ev');if(!r)return;const e=events[+r.dataset.i],k=ev.target.dataset.k;
+  e[k]=k==='type'?ev.target.value:parseFloat(ev.target.value)||0;if(k==='type')renderEvents();sched()});
+$('evs').addEventListener('click',ev=>{const i=ev.target.dataset.rm;if(i!==undefined){events.splice(+i,1);renderEvents();sched()}});
+$('addEv').onclick=()=>{const last=events.length?events[events.length-1].t:0;events.push({t:+(last+1).toFixed(3),type:'load',a:-0.5,b:-0.2,d:0});renderEvents();sched()};
+
+const ids=[...SIM,...SPEC.flatMap(s=>s.items)].filter(x=>x[3]!==null).map(x=>x[0]);
+let excType='SEXS',excVals={};
+const excDef=t=>Object.fromEntries(EXC.M[t].P.map(q=>[q[0],q[1]]));
+const excCur=()=>{if(!excVals[excType])excVals[excType]=excDef(excType);return excVals[excType]};
+function renderExc(){const m=EXC.M[excType],v=excCur();
+  const grp={DC:'DC rotating exciters',AC:'AC alternator-rectifier exciters',ST:'Static (ST) exciters',Other:'Other (not IEEE 421.5)'};
+  $('excBox').innerHTML=`<h4>Excitation system (IEEE 421.5-2016)</h4><div class="grid"><label for="excType">Model type</label><select id="excType">${Object.keys(grp).map(g=>`<optgroup label="${grp[g]}">${Object.entries(EXC.M).filter(([,x])=>x.g===g).map(([k])=>`<option value="${k}" ${k===excType?'selected':''}>${k==='MANUAL'?'Manual':k}</option>`).join('')}</optgroup>`).join('')}</select></div>
+  <p class="note">${m.d}.</p>
+  ${m.P.length?`<div class="bar" style="padding:0 0 6px"><button id="excReset">Load ${excType} sample data</button></div><div class="grid" id="excGrid">${m.P.map(([k,d,lab,u])=>`<label for="x_${k}">${lab||k.replace(/^([A-Z])([A-Z0-9]+)$/,'$1<sub>$2</sub>')}${u?` <small>${u}</small>`:''}</label><input id="x_${k}" data-x="${k}" type="number" step="any" inputmode="decimal" value="${v[k]}">`).join('')}</div>`:''}`;
+}
+document.addEventListener('change',e=>{if(e.target.id==='excType'){excType=e.target.value;renderExc();sched()}});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.x;if(k){excCur()[k]=parseFloat(e.target.value);sched()}});
+document.addEventListener('click',e=>{if(e.target.id==='excReset'){excVals[excType]=excDef(excType);renderExc();sched()}});
+renderExc();
+let govType='ISO',govVals={};
+const govDef=t=>Object.fromEntries(GOV.M[t].P.map(q=>[q[0],q[1]]));
+const govCur=()=>{if(!govVals[govType])govVals[govType]=govDef(govType);return govVals[govType]};
+function renderGov(){const m=GOV.M[govType],v=govCur();
+  const grp={Generic:'Generic controls',Lib:'Standard library models'};
+  $('govBox').innerHTML=`<h4>Governor / prime-mover model</h4><div class="grid"><label for="govType">Model type</label><select id="govType">${Object.keys(grp).map(g=>`<optgroup label="${grp[g]}">${Object.entries(GOV.M).filter(([,x])=>x.g===g).map(([k])=>`<option value="${k}" ${k===govType?'selected':''}>${({ISO:'Isochronous PI',DROOP:'Droop',FIXED:'Fixed Pm'})[k]||k}</option>`).join('')}</optgroup>`).join('')}</select></div>
+  <p class="note">${m.d}.</p>
+  ${m.P.length?`<div class="bar" style="padding:0 0 6px"><button id="govReset">Load ${govType} sample data</button></div><div class="grid">${m.P.map(([k,d,lab,u])=>`<label for="y_${k}">${lab||k}${u?` <small>${u}</small>`:''}</label><input id="y_${k}" data-y="${k}" type="number" step="any" inputmode="decimal" value="${v[k]}">`).join('')}</div>`:''}
+  <p class="note">Powers are per unit of the generator MVA rating${v.PMAX!==undefined?` (P<sub>max</sub> = ${(v.PMAX*readS()).toFixed(2)} MW)`:''}.</p>`;
+}
+const readS=()=>parseFloat($('p_S').value)||1;
+document.addEventListener('change',e=>{if(e.target.id==='govType'){govType=e.target.value;renderGov();sched()}});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.y;if(k){govCur()[k]=parseFloat(e.target.value);sched()}});
+document.addEventListener('click',e=>{if(e.target.id==='govReset'){govVals[govType]=govDef(govType);renderGov();sched()}});
+renderGov();
+function readP(){const p={};for(const id of ids){const el=$('p_'+id);p[id]=el.tagName==='SELECT'?el.value:parseFloat(el.value)}p.exc=excType;p.excP={...excCur()};p.gov=govType;p.govP={...govCur()};p.motors=typeof motors!=='undefined'?motors.map(m=>({...m})):[];return p}
+function writeP(p){for(const k in p){const el=$('p_'+k);if(el&&el.tagName!=='OUTPUT')el.value=p[k]}}
+function updDerived(){const p=readP();const wm=2*Math.PI*p.f0*2/p.poles;const J=2*p.H*p.S*1e6/(wm*wm);$('p__J').textContent=isFinite(J)?J.toFixed(0):'—';const Ib=p.S*1e6/(Math.sqrt(3)*p.kV*1e3);$('p__Ib').textContent=isFinite(Ib)?Ib.toFixed(1):'—';$('p__rpm').textContent=isFinite(wm)?(wm*60/(2*Math.PI)).toFixed(0):'—'}
+
+// ---------- simulation ----------
+function simulate(p){
+  const errs=[];
+  const n=x=>isFinite(x);
+  for(const k of ids)if(typeof p[k]==='number'&&!n(p[k]))errs.push(k);
+  if(errs.length)return{err:'Check inputs: '+errs.join(', ')};
+  const dt=p.dt;if(!(dt>0))return{err:'Timestep must be positive.'};
+  const N=Math.round(p.tEnd/dt);if(N<10)return{err:'Duration must be at least 10 timesteps.'};
+  if(N>2e6)return{err:`${N.toLocaleString()} steps is too many — increase the timestep or shorten the duration (limit 2,000,000).`};
+  const Zb=p.kV*p.kV/p.S, Ib=p.S*1e6/(Math.sqrt(3)*p.kV*1e3);
+  const T=v=>Math.max(v,dt); // time-constant floor
+  const M={...p,Tdop:T(p.Tdop),Tqop:T(p.Tqop),Tdopp:T(p.Tdopp),Tqopp:T(p.Tqopp),Tga:T(p.Tga),Tgt:T(p.Tgt),Tb:T(p.Tb),Te:T(p.Te),Tr:T(p.Tr),H:Math.max(p.H,1e-3),
+    rl:p.Rl/Zb,xl:p.Xl/Zb};
+  const sp=(p.zp+p.ip+p.pp)||1, sq=(p.zq+p.iq+p.pq)||1;
+  M.zp=p.zp/sp;M.ip=p.ip/sp;M.pp=p.pp/sp;M.zq=p.zq/sq;M.iq=p.iq/sq;M.pq=p.pq/sq;
+  const hasZl=M.rl!==0||M.xl!==0;
+  // events → per-step state
+  const evs=events.filter(e=>n(e.t)).map(e=>({...e}));
+  function evState(t){
+    const s={t,P:p.P0/p.S,Q:p.Q0/p.S,yT:null,yL:null,dV:0,dW:0,dP:0};
+    for(const e of evs){const on=t>=e.t-1e-9&&(!(e.d>0)||t<e.t+e.d-1e-9);if(!on)continue;
+      if(e.type==='load'){s.P+=e.a/p.S;s.Q+=e.b/p.S}
+      else if(e.type==='faultT'||e.type==='faultL'){let r=e.a/Zb,x=e.b/Zb;const m=r*r+x*x;if(m<1e-8){r=1e-4;x=0}const d=r*r+x*x;const y=[r/d,-x/d];
+        const k=e.type==='faultT'?'yT':'yL';s[k]=s[k]?[s[k][0]+y[0],s[k][1]+y[1]]:y}
+      else if(e.type==='vref')s.dV+=e.a;else if(e.type==='fref')s.dW+=e.a/p.f0;else if(e.type==='pref')s.dP+=e.a/p.S}
+    return s}
+  function loadY(v,w,P,Q){v=Math.max(v,1e-3);const r=v<M.Vlow?v/M.Vlow:1;
+    const pl=P*(M.zp*v*v+M.ip*v*r+M.pp*r*r)*(1+M.Kpf*(w-1)),ql=Q*(M.zq*v*v+M.iq*v*r+M.pq*r*r)*(1+M.Kqf*(w-1));
+    return[pl/(v*v),-ql/(v*v)]}
+  function series(g,b){if(!hasZl)return[g,b];const dr=1+M.rl*g-M.xl*b,di=M.rl*b+M.xl*g,den=dr*dr+di*di;return[(g*dr+b*di)/den,(b*dr-g*di)/den]}
+  const MS=(p.motors||[]).filter(m=>m.insim).map(m=>{const R=MOT.rated(m);return{m,R,sc:R.S/1000/p.S,ia:R.S/(Math.sqrt(3)*p.kV)}}),NM=MS.length;
+  const MK=MS.map(o=>o.m.method==='auto'&&o.m.state!=='run'?o.m.tap/100:1);
+  const mOn=(j,t)=>MS[j].m.state==='run'||t>=MS[j].m.tstart-1e-9;
+  function motY(w,wr,t){let g=0,b=0;for(let j=0;j<NM;j++)if(mOn(j,t)){const c=MOT.ckt(MS[j].m,(w-wr[j])/w),k=MK[j]*MK[j]*MS[j].sc;g+=c.Y[0]*k;b+=c.Y[1]*k}return[g,b]}
+  let vlG=1;
+  function net(Eqpp,Edpp,w,es,wr){
+    let vl=vlG,Vd=0,Vq=0,G=0,B=0,ge=0,be=0,VLd=0,VLq=0;const [mg,mb]=NM?motY(w,wr,es.t):[0,0];
+    for(let it=0;it<25;it++){
+      let [gL,bL]=loadY(vl,w,es.P,es.Q);gL+=mg;bL+=mb;if(es.yL){gL+=es.yL[0];bL+=es.yL[1]}
+      [ge,be]=series(gL,bL);G=ge;B=be;if(es.yT){G+=es.yT[0];B+=es.yT[1]}
+      const a11=1+M.Ra*G-M.Xqpp*B,a12=-M.Ra*B-M.Xqpp*G,a21=M.Xdpp*G+M.Ra*B,a22=1-M.Xdpp*B+M.Ra*G,det=a11*a22-a12*a21;
+      Vd=(Edpp*a22-a12*Eqpp)/det;Vq=(a11*Eqpp-a21*Edpp)/det;
+      const ild=ge*Vd-be*Vq,ilq=be*Vd+ge*Vq;VLd=Vd-(M.rl*ild-M.xl*ilq);VLq=Vq-(M.rl*ilq+M.xl*ild);
+      const vn=Math.hypot(VLd,VLq);const done=Math.abs(vn-vl)<1e-9;vl=it>8?0.5*(vl+vn):vn;if(done)break}
+    vlG=vl;const Id=G*Vd-B*Vq,Iq=B*Vd+G*Vq;
+    return{Vd,Vq,Id,Iq,vl,ild:ge*Vd-be*Vq,ilq:be*Vd+ge*Vq}}
+  // ---- initialisation (load flow at t=0) ----
+  const es0=evState(0),Vt0=p.Vset;let vl=Vt0,ge,be;
+  const wr0=MS.map(()=>0);const mwarn=new Set();
+  const motInit=v=>{for(let j=0;j<NM;j++)if(MS[j].m.state==='run'){let s=MOT.runSlip(MS[j].m,MS[j].R,v);if(s===null){mwarn.add(MS[j].m.name);s=MS[j].R.sbd}wr0[j]=1-s}};
+  for(let it=0;it<100;it++){motInit(vl);const y=loadY(vl,1,es0.P,es0.Q);if(NM){const [a,b]=motY(1,wr0,0);y[0]+=a;y[1]+=b}if(es0.yL){y[0]+=es0.yL[0];y[1]+=es0.yL[1]}[ge,be]=series(y[0],y[1]);
+    let G=ge,B=be;const Ir=ge*Vt0,Ii=be*Vt0;const vr=Vt0-(M.rl*Ir-M.xl*Ii),vi=-(M.rl*Ii+M.xl*Ir);const vn=Math.hypot(vr,vi);if(Math.abs(vn-vl)<1e-12)break;vl=vn}
+  vlG=vl;let G0=ge,B0=be;if(es0.yT){G0+=es0.yT[0];B0+=es0.yT[1]}
+  const Ir=G0*Vt0,Ii=B0*Vt0;const Er=Vt0+M.Ra*Ir-M.Xq*Ii,Ei=M.Ra*Ii+M.Xq*Ir,del=Math.atan2(Ei,Er);
+  const c=Math.cos(del-Math.PI/2),s_=Math.sin(del-Math.PI/2),rot=(xr,xi)=>[xr*c+xi*s_,xi*c-xr*s_];
+  const [Vd0,Vq0]=rot(Vt0,0),[Id0,Iq0]=rot(Ir,Ii);
+  const Edp0=(M.Xq-M.Xqp)*Iq0,Edpp0=Edp0+(M.Xqp-M.Xqpp)*Iq0,Eqp0=Vq0+M.Ra*Iq0+M.Xdp*Id0,Eqpp0=Vq0+M.Ra*Iq0+M.Xdpp*Id0,Efd0=Eqp0+(M.Xd-M.Xdp)*Id0;
+  const Pm0=Vd0*Id0+Vq0*Iq0+M.Ra*(Id0*Id0+Iq0*Iq0);
+  const warn=[];for(const nm of mwarn)warn.push(`motor “${nm}” cannot carry its load at the initial voltage (it would stall)`);
+  // excitation system
+  const XM=EXC.M[p.exc]||EXC.M.SEXS,XP={...p.excP};for(const [k,v] of XM.P)if(!isFinite(XP[k]))XP[k]=v;
+  const c0={vc:Vt0,vt:Vt0,ifd:Efd0,efd:Efd0,efd0:Efd0,vd:Vd0,vq:Vq0,id:Id0,iq:Iq0,dt};
+  const xw=[];const xi0=XM.init(XP,c0,xw);for(const m of xw)warn.push(p.exc+' '+m);
+  const GM=GOV.M[p.gov]||GOV.M.ISO,GP={...p.govP};for(const [k,v] of GM.P)if(!isFinite(GP[k]))GP[k]=v;
+  const gw=[];const g0=GM.init(GP,{pm:Pm0,pe:Vd0*Id0+Vq0*Iq0,dt},gw);for(const m of gw)warn.push(p.gov+' '+m);
+  const NG=GM.n,Vref0=xi0.vref,NX=6+NG,NS=NX+XM.n;
+  if(xi0.s.some(v=>!isFinite(v)))return{err:`${p.exc} could not be initialised with these parameters.`};
+  // state: 0 Eqp,1 Edp,2 Eqpp,3 Edpp,4 w,5 Vm,6 xi,7 Pa,8 Pm, 9.. exciter
+  let x=[Eqp0,Edp0,Eqpp0,Edpp0,1,Vt0,...g0.s,...xi0.s,...wr0];const NT=NS+NM;
+  const lim=new Array(NS).fill(null);
+  const nd=GM.td?Math.max(0,Math.round(GM.td(GP)/dt)):0;const sigHist=new Float64Array(N+1);let sig0=null;
+  let es,Pd,out;
+  function f(x){
+    const [Eqp,Edp,Eqpp,Edpp,w,Vm]=x;
+    const wr=NM?x.slice(NS):null;const nt=net(Eqpp,Edpp,w,es,wr);const {Vd,Vq,Id,Iq}=nt;
+    const vt=Math.hypot(Vd,Vq),Te=Vd*Id+Vq*Iq+M.Ra*(Id*Id+Iq*Iq);
+    const dx=new Array(NT).fill(0);const ms=[],mi=[],mip=[];
+    for(let j=0;j<NM;j++){const o=MS[j];if(mOn(j,es.t)){const c=MOT.ckt(o.m,(w-wr[j])/w),k2=MK[j]*MK[j],te=k2*nt.vl*nt.vl*c.te/w,tl=o.m.lf/100*o.R.tr*MOT.shape(o.m,wr[j]);
+      dx[NS+j]=(te-tl)/(2*Math.max(o.m.H,0.01));mip.push(k2*nt.vl*c.i);mi.push(k2*nt.vl*c.i*o.ia)}else{mip.push(0);mi.push(0)}ms.push(wr[j]*100)}
+    const ifd=Eqp+(M.Xd-M.Xdp)*Id;
+    const Efd=XM.f(XP,EXC.B(x,dx,lim,NX,dt),{vc:Vm,vt,ifd,vd:Vd,vq:Vq,id:Id,iq:Iq,vref:Vref0+es.dV,dt,efd0:Efd0});
+    dx[0]=(Efd-Eqp-(M.Xd-M.Xdp)*Id)/M.Tdop;
+    dx[1]=(-Edp+(M.Xq-M.Xqp)*Iq)/M.Tqop;
+    dx[2]=(Eqp-Eqpp-(M.Xdp-M.Xdpp)*Id)/M.Tdopp;
+    dx[3]=(Edp-Edpp+(M.Xqp-M.Xqpp)*Iq)/M.Tqopp;
+    dx[5]=(vt-Vm)/M.Tr;
+    const pe=Vd*Id+Vq*Iq;const gv=GM.f(GP,EXC.B(x,dx,lim,6,dt),{w,dw:w-1,we:(1+es.dW)-w,pe,dP:es.dP,dt,del:Pd,nd},g0.ctx);const Pm=gv.pm;
+    dx[4]=(Pm/Math.max(w,0.05)-Te-M.D*(w-1))/(2*M.H);
+    out={sig:gv.sig,vt,vl:nt.vl,w,i:Math.hypot(Id,Iq),pe,qe:Vq*Id-Vd*Iq,pm:Pm,efd:Efd,ifd,ms,mi,mip};
+    return dx}
+  const ch={t:new Float64Array(N+1),vt:new Float64Array(N+1),vl:new Float64Array(N+1),f:new Float64Array(N+1),i:new Float64Array(N+1),pe:new Float64Array(N+1),qe:new Float64Array(N+1),pm:new Float64Array(N+1),efd:new Float64Array(N+1),ifd:new Float64Array(N+1)};
+  for(let j=0;j<NM;j++){ch['ms'+j]=new Float64Array(N+1);ch['mia'+j]=new Float64Array(N+1);ch['mip'+j]=new Float64Array(N+1)}
+  const add=(a,b,h)=>a.map((v,k)=>v+h*b[k]);
+  let lastK=N,diverged='';
+  es=evState(0);Pd=0;f(x);sig0=out.sig;Pd=sig0;
+  for(let k=0;k<=N;k++){
+    const t=k*dt;es=evState(t);Pd=k-nd>=0?sigHist[k-nd]:sig0;
+    const k1=f(x);sigHist[k]=out.sig;
+    ch.t[k]=t;ch.vt[k]=out.vt;ch.vl[k]=out.vl;ch.f[k]=out.w*p.f0;ch.i[k]=out.i;ch.pe[k]=out.pe;ch.qe[k]=out.qe;ch.pm[k]=out.pm;ch.efd[k]=out.efd;ch.ifd[k]=out.ifd;for(let j=0;j<NM;j++){ch['ms'+j][k]=out.ms[j]/100;ch['mia'+j][k]=out.mi[j];ch['mip'+j][k]=out.mip[j]}
+    if(!(out.w>0.5&&out.w<1.5)||!isFinite(out.vt)||!isFinite(out.i)||!isFinite(out.efd)){diverged=`Simulation stopped at t = ${t.toFixed(3)} s: ${isFinite(out.w)&&isFinite(out.efd)?'frequency left ±50 % of nominal (machine lost / stalled).':'numerical blow-up — reduce the timestep or use RK4.'}`;lastK=k-1;break}
+    if(k===N)break;
+    const lk=lim.slice();
+    let xn;
+    if(p.method==='euler')xn=add(x,k1,dt);
+    else if(p.method==='heun'){const k2=f(add(x,k1,dt));xn=x.map((v,j)=>v+dt/2*(k1[j]+k2[j]))}
+    else{const k2=f(add(x,k1,dt/2)),k3=f(add(x,k2,dt/2)),k4=f(add(x,k3,dt));xn=x.map((v,j)=>v+dt/6*(k1[j]+2*k2[j]+2*k3[j]+k4[j]))}
+    for(let j=6;j<NS;j++){const L=lk[j];if(L)xn[j]=Math.min(L[1],Math.max(L[0],xn[j]))}
+    for(let j=0;j<NM;j++){xn[NS+j]=Math.max(0,xn[NS+j]);if(MK[j]<1&&xn[NS+j]>=MS[j].m.trans/100)MK[j]=1}
+    x=xn;
+  }
+  if(lastK<N)for(const key in ch)ch[key]=ch[key].subarray(0,Math.max(lastK+1,1));
+  {const kk=Math.max(lastK,0),te=kk*dt;for(let j=0;j<NM;j++)if(mOn(j,te)){const sp=ch['ms'+j][kk];if(sp<0.85)warn.push(`motor “${MS[j].m.name}” is only at ${(sp*100).toFixed(0)}% speed at the end — it has stalled or is still accelerating`)}}
+  return{ch,n:Math.max(lastK+1,1),Ib,dt,p,evs,warn,diverged,Pm0,Efd0,motors:MS.map(o=>({name:o.m.name,ia:o.ia,tstart:o.m.state==='run'?null:o.m.tstart}))}
+}
+
+// ---------- units ----------
+let units='phys',R=null,view=null,hoverT=null;
+const CH=[
+ {id:'v',title:'Voltage',s:[['vt','Gen terminal'],['vl','Load bus']],u:()=>units==='phys'?['kV',p=>p.kV]:['pu',()=>1]},
+ {id:'f',title:'Frequency',s:[['f','Frequency']],u:()=>units==='phys'?['Hz',()=>1]:['pu',p=>1/p.f0]},
+ {id:'i',title:'Stator current (RMS)',s:[['i','Current']],u:()=>units==='phys'?['A',(p,r)=>r.Ib]:['pu',()=>1]},
+ {id:'p',title:'Power',s:[['pe','P electrical'],['pm','P mechanical'],['qe','Q electrical']],u:()=>units==='phys'?['MW / Mvar',p=>p.S]:['pu',()=>1]},
+ {id:'e',title:'Field voltage & current',s:[['efd','E_fd'],['ifd','I_fd']],u:()=>['pu',()=>1]},
+ {id:'ms',title:'Motor speed',s:[],col:MCOL,pcol:MPRINT,u:()=>['% of synchronous',()=>100]},
+ {id:'mi',title:'Motor line current',s:[],col:MCOL,pcol:MPRINT,u:()=>units==='phys'?['A',()=>1]:['× FLA',()=>1]},
+];
+// ---- per-chart preferences: hidden series, axis divisions; min/max labels ----
+let CPREF={};try{CPREF=JSON.parse(localStorage.getItem('gen-transient-chartprefs')||'{}')||{}}catch(e){}
+const cpref=id=>{const p=CPREF[id]||(CPREF[id]={});p.nx=+p.nx||0;p.ny=+p.ny||0;p.mn=!!p.mn;p.mx=!!p.mx;if(!Array.isArray(p.hide))p.hide=[];return p};
+const isHid=(c,k)=>cpref(c.id).hide.includes(k);
+const saveCP=()=>{try{localStorage.setItem('gen-transient-chartprefs',JSON.stringify(CPREF))}catch(e){}};
+function divTicks(a,b,n){const st=(b-a)/n;return{a,b,st,ticks:Array.from({length:n+1},(_,i)=>+(a+i*st).toPrecision(12))}}
+function mmDraw(x,c,X,Y,sc,t0,t1,col,font,ink,bg,g,st){const CPm=cpref(c.id);if(!CPm.mn&&!CPm.mx)return;const ev=[...new Set(evList().map(e=>e.t))].filter(t=>t<t1-1e-9).sort((a,b)=>a-b);if(!ev.length)return;
+  const dt=R.dt,n=R.n,fs=parseFloat(font),boxes=[];x.font=font;x.textBaseline='middle';x.textAlign='left';
+  const hit=(a,b,c,d)=>boxes.some(B=>a<B[0]+B[2]&&a+c>B[0]&&b<B[1]+B[3]&&b+d>B[1]);
+  ev.forEach((ta,q)=>{const tb=Math.min(q+1<ev.length?ev[q+1]:t1,t1),wa=Math.max(ta,t0);if(tb<=wa)return;const ia=Math.max(0,Math.round(wa/dt)),ib=Math.min(n-1,Math.round(tb/dt));
+    c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=R.ch[k];let imn=ia,imx=ia;for(let i=ia;i<=ib;i++){if(a[i]<a[imn])imn=i;if(a[i]>a[imx])imx=i}
+      const flat=imn===imx||Math.abs(a[imx]-a[imn])*sc<Math.abs(st)*1e-3,pts=[];if(CPm.mx)pts.push([imx,true]);if(CPm.mn&&!(flat&&CPm.mx))pts.push([imn,false]);
+      for(const [i,up] of pts){const v=a[i]*sc,px=X(i*dt),py=Y(v);x.fillStyle=col(j);x.beginPath();x.arc(px,py,Math.max(3,fs*0.3),0,7);x.fill();
+        const txt=(up?'max ':'min ')+fmt(v,st/100),w=x.measureText(txt).width+8;let ly=py+(up?-1:1)*fs*1.15,lx=px-w/2;
+        if(ly<g.y0+fs*0.8||ly>g.y1-fs*0.8){ly=Math.max(g.y0+fs*0.8,Math.min(g.y1-fs*0.8,py));lx=px+fs*0.6;if(lx+w>g.x1-2)lx=px-fs*0.6-w}lx=Math.max(g.x0+2,Math.min(g.x1-w-2,lx));
+        for(let tries=0;tries<6&&hit(lx,ly-fs*0.7,w,fs*1.4);tries++){const ny=ly+(up?-1:1)*fs*1.5;if(ny<g.y0+fs*0.8||ny>g.y1-fs*0.8)lx=Math.min(g.x1-w-2,lx+w*0.6);else ly=ny}boxes.push([lx,ly-fs*0.7,w,fs*1.4]);
+        x.fillStyle=bg;x.fillRect(lx,ly-fs*0.7,w,fs*1.4);x.fillStyle=ink;x.fillText(txt,lx+4,ly+.5)}})})}
+const COLORS=['--s1','--s2','--s3'];const scol=(c,j)=>c.col?c.col[j%8]:css(COLORS[j]);
+const legHTML=c=>c.s.map((s,j)=>{const sw=`<i style="background:${c.col?c.col[j%8]:'var('+COLORS[j]+')'}"></i>${esc0(s[1]).replace('E_fd','E<sub>fd</sub>').replace('I_fd','I<sub>fd</sub>')}<b data-s="${s[0]}">—</b>`;
+  return c.s.length>1?`<label class="lgi"><input type="checkbox" data-lc="${c.id}" data-lk="${s[0]}" ${isHid(c,s[0])?'':'checked'}>${sw}</label>`:`<span>${sw}</span>`}).join('');
+const DIVOPT=[0,2,3,4,5,6,8,10,12,15,20];
+const divHTML=c=>{const P=cpref(c.id);return `<span class="divs">${[['x','Time divisions','X'],['y','Value divisions','Y']].map(([ax,t,l])=>`<label title="${t}">${l} div <select data-dc="${c.id}" data-ax="${ax}" aria-label="${t}">${DIVOPT.map(v=>`<option value="${v}" ${(ax==='x'?P.nx:P.ny)===v?'selected':''}>${v||'Auto'}</option>`).join('')}</select></label>`).join('')}${[['mx','Max','Label the maximum after each event'],['mn','Min','Label the minimum after each event']].map(([k,l,t])=>`<label class="mmt" title="${t}"><input type="checkbox" data-mm="${c.id}" data-k="${k}" ${P[k]?'checked':''}> ${l}</label>`).join('')}</span>`};
+const esc0=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+$('charts').innerHTML=CH.map(c=>`<div class="chart" id="cw_${c.id}"><div class="chead"><h3>${c.title} <span class="hint" id="u_${c.id}"></span></h3>${divHTML(c)}<div class="leg" id="l_${c.id}">${legHTML(c)}</div></div><div class="fig" id="f_${c.id}"><canvas></canvas><canvas></canvas></div></div>`).join('');
+
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function nice(lo,hi,n){const span=hi-lo||Math.abs(hi)||1;const raw=span/n,mag=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw);
+  const a=Math.floor(lo/st)*st,b=Math.ceil(hi/st)*st,ticks=[];for(let v=a;v<=b+st*1e-6;v+=st)ticks.push(+v.toPrecision(12));return{a,b,ticks,st}}
+const fmt=(v,st)=>{const d=Math.max(0,Math.min(6,-Math.floor(Math.log10(st||1))+(st&&String(st).includes('.25')?1:0)));return v.toFixed(d)};
+// ---- event labels on charts ----
+let showEvLab=true;try{if(localStorage.getItem('gen-transient-evlab')==='0')showEvLab=false}catch(e){}
+const sgn=v=>(v>=0?'+':'−')+Math.abs(+v.toFixed(4));
+function evText(e){const d=e.d>0?(e.type.startsWith('fault')?' ('+Math.round(e.d*1000)+' ms)':' for '+e.d+' s'):'';
+  switch(e.type){case'load':return'Load step '+sgn(e.a)+' MW'+(e.b?' / '+sgn(e.b)+' Mvar':'')+d;case'faultT':return'Fault at gen terminals'+d;case'faultL':return'Fault at load bus'+d;
+    case'vref':return'AVR setpoint '+sgn(e.a)+' pu'+d;case'fref':return'Speed setpoint '+sgn(e.a)+' Hz'+d;case'pref':return'Gov. P setpoint '+sgn(e.a)+' MW'+d}return e.type}
+function evList(){if(!R)return[];const L=R.evs.map(e=>({t:e.t,text:evText(e)}));for(const m of R.motors||[])if(m.tstart!=null)L.push({t:m.tstart,text:m.name+' start'});return L.sort((a,b)=>a.t-b.t)}
+function evLayout(x,font,X,x0,x1,t0,t1,maxRows){x.font=font;const ends=[],items=[];
+  for(const e of evList()){if(e.t<t0-1e-9||e.t>t1+1e-9)continue;const w=x.measureText(e.text).width+8;let px=X(e.t)+2;if(px+w>x1)px=Math.max(x0,X(e.t)-w-2);
+    let r=0;while(r<ends.length&&px<ends[r]+6)r++;if(r>=maxRows)r=maxRows-1;ends[r]=Math.max(ends[r]??-1e9,px+w);items.push({t:e.t,text:e.text,x:px,w,row:r})}
+  return{items,rows:ends.length}}
+function evDraw(x,L,X,y0,y1,rowH,fs,ink,bg,line,top){for(const it of L.items){const yy=top+it.row*rowH,lx=Math.round(X(it.t))+.5;
+    x.strokeStyle=line;x.setLineDash([3,3]);x.beginPath();x.moveTo(lx,yy+rowH-2);x.lineTo(lx,y1);x.stroke();x.setLineDash([]);
+    x.fillStyle=bg;x.fillRect(it.x,yy,it.w,rowH-3);x.fillStyle=ink;x.textAlign='left';x.textBaseline='middle';x.fillText(it.text,it.x+4,yy+(rowH-3)/2+.5)}}
+const PADL=58,PADR=10,PADT=8,PADB=22;
+function geom(c,fig){const W=fig.clientWidth,H=fig.clientHeight;return{W,H,x0:PADL,x1:W-PADR,y0:PADT,y1:H-PADB}}
+function drawChart(c){
+  const fig=$('f_'+c.id),[base,ov]=fig.querySelectorAll('canvas'),dpr=devicePixelRatio||1,g=geom(c,fig);
+  for(const cv of[base,ov]){cv.width=g.W*dpr;cv.height=g.H*dpr}
+  const ctx=base.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,g.W,g.H);
+  const [uLab,uF]=c.u();$('u_'+c.id).textContent='· '+uLab;
+  if(!R)return;
+  const sc=uF(R.p,R),ch=R.ch,n=R.n,dt=R.dt;const [t0,t1]=view;
+  const i0=Math.max(0,Math.floor(t0/dt)),i1=Math.min(n-1,Math.ceil(t1/dt));
+  let lo=Infinity,hi=-Infinity;for(const [k] of c.s){if(isHid(c,k))continue;const a=ch[k];for(let i=i0;i<=i1;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
+  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0,mmOn=cpref(c.id).mn||cpref(c.id).mx;const pad=(hi-lo)*(mmOn?0.16:0.08)||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;
+  let yt=nice(lo,hi,4);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}
+  if(c.yv){[lo,hi]=c.yv;yt=nice(lo,hi,4);yt.ticks=yt.ticks.filter(v=>v>=lo-1e-12&&v<=hi+1e-12)}
+  const CP=cpref(c.id);if(CP.ny)yt=divTicks(lo,hi,CP.ny);
+  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0);const EVF='11px "Red Hat Text",sans-serif',ERH=16;
+  const EL=showEvLab?evLayout(ctx,EVF,X,g.x0,g.x1,t0,t1,4):{items:[],rows:0};const evTop=4;if(EL.rows)g.y0=evTop+EL.rows*ERH+4;{const ex=Math.max(0,g.y0-PADT)+'px';if(fig.style.getPropertyValue('--extra')!==ex)fig.style.setProperty('--extra',ex)}
+  const Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
+  c.g={...g,X,Y,lo,hi,sc,t0,t1,st:yt.st};
+  ctx.font=EVF;evDraw(ctx,EL,X,g.y0,g.y1,ERH,11,css('--ink'),css('--panel2'),css('--muted'),evTop);
+  for(const m of R.motors||[])if(m.tstart!=null&&m.tstart>=t0&&m.tstart<=t1){ctx.strokeStyle=css('--line');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(m.tstart)+.5,g.y0);ctx.lineTo(X(m.tstart)+.5,g.y1);ctx.stroke();ctx.setLineDash([])}
+  // faults shading & event lines
+  for(const e of R.evs){if(e.t<t0-1e-9&&!(e.d>0&&e.t+e.d>t0))continue;const isF=e.type.startsWith('fault');
+    if(isF&&e.d>0){ctx.fillStyle=css('--fault');const a=X(Math.max(e.t,t0)),b=X(Math.min(e.t+e.d,t1));if(b>a)ctx.fillRect(a,g.y0,Math.max(b-a,1),g.y1-g.y0)}
+    if(e.t>=t0&&e.t<=t1){ctx.strokeStyle=css('--line');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(e.t)+.5,g.y0);ctx.lineTo(X(e.t)+.5,g.y1);ctx.stroke();ctx.setLineDash([])}}
+  ctx.font='12px "Red Hat Mono",monospace';ctx.fillStyle=css('--muted');ctx.strokeStyle='rgba(166,175,216,.14)';ctx.lineWidth=1;
+  ctx.textAlign='right';ctx.textBaseline='middle';
+  for(const v of yt.ticks){const y=Math.round(Y(v))+.5;ctx.beginPath();ctx.moveTo(g.x0,y);ctx.lineTo(g.x1,y);ctx.stroke();ctx.fillText(fmt(v,yt.st),g.x0-6,y)}
+  const xt=CP.nx?divTicks(t0,t1,CP.nx):nice(t0,t1,Math.max(2,Math.floor((g.x1-g.x0)/90)));ctx.textAlign='center';ctx.textBaseline='top';
+  if(CP.nx){ctx.save();ctx.strokeStyle='rgba(166,175,216,.14)';for(const v of xt.ticks){const xx=Math.round(X(v))+.5;ctx.beginPath();ctx.moveTo(xx,g.y0);ctx.lineTo(xx,g.y1);ctx.stroke()}ctx.restore()}
+  const vis=xt.ticks.filter(v=>v>=t0-1e-9&&v<=t1+1e-9&&X(v)>g.x0+14);
+  vis.forEach((v,k)=>{const last=k===vis.length-1;ctx.textAlign=last&&X(v)>g.x1-24?'right':'center';ctx.fillText(fmt(v,xt.st)+(last?' s':''),X(v),g.y1+5)});
+  // traces (min/max per pixel column)
+  ctx.save();ctx.beginPath();ctx.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);ctx.clip();
+  ctx.lineWidth=2;ctx.lineJoin='round';
+  c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=ch[k];ctx.strokeStyle=scol(c,j);ctx.beginPath();const px=g.x1-g.x0,cnt=i1-i0;
+    if(cnt<=px*2){for(let i=i0;i<=i1;i++){const xx=X(i*dt),yy=Y(a[i]*sc);i===i0?ctx.moveTo(xx,yy):ctx.lineTo(xx,yy)}}
+    else{for(let p=0;p<px;p++){const s=i0+Math.floor(p*cnt/px),e=i0+Math.floor((p+1)*cnt/px);let mn=Infinity,mx=-Infinity;for(let i=s;i<=e;i++){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}
+      const xx=g.x0+p+.5;p===0?ctx.moveTo(xx,Y(mn*sc)):ctx.lineTo(xx,Y(mn*sc));ctx.lineTo(xx,Y(mx*sc))}}
+    ctx.stroke()});
+  ctx.restore();
+  mmDraw(ctx,c,X,Y,sc,t0,t1,j=>scol(c,j),'11px "Red Hat Mono",monospace',css('--ink'),css('--panel2'),g,yt.st);
+  drawOverlay(c)}
+let drag=null;
+function drawOverlay(c){
+  const fig=$('f_'+c.id),ov=fig.querySelectorAll('canvas')[1],dpr=devicePixelRatio||1,ctx=ov.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,ov.width,ov.height);
+  if(!R||!c.g)return;const g=c.g;
+  if(drag&&drag.c===c){const zx=Math.abs(drag.px1-drag.px0)>8,zy=Math.abs(drag.py1-drag.py0)>12;const a=zx?g.X(Math.min(drag.a,drag.b)):g.x0,b=zx?g.X(Math.max(drag.a,drag.b)):g.x1,ya=zy?g.Y(Math.max(drag.va,drag.vb)):g.y0,yb=zy?g.Y(Math.min(drag.va,drag.vb)):g.y1;
+    ctx.fillStyle='rgba(247,228,99,.12)';ctx.fillRect(a,ya,b-a,yb-ya);ctx.strokeStyle='rgba(247,228,99,.7)';ctx.lineWidth=1;ctx.strokeRect(a+.5,ya+.5,b-a-1,yb-ya-1)}
+  const leg=$('l_'+c.id),tt=hoverT??R.ch.t[R.n-1],i=Math.max(0,Math.min(R.n-1,Math.round(tt/R.dt)));
+  c.s.forEach(([k],j)=>{const v=R.ch[k][i]*g.sc,hid=isHid(c,k),bEl=leg.querySelector(`b[data-s="${k}"]`);if(bEl)bEl.textContent=hid?'—':fmt(v,g.st/100);
+    if(hoverT!=null&&!hid){const x=g.X(i*R.dt),y=g.Y(v);ctx.fillStyle=scol(c,j);ctx.strokeStyle=css('--panel');ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,4.5,0,7);ctx.fill();ctx.stroke()}});
+  if(hoverT!=null){const x=Math.round(g.X(i*R.dt))+.5;ctx.strokeStyle=css('--muted');ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,g.y0);ctx.lineTo(x,g.y1);ctx.stroke();
+    ctx.font='12px "Red Hat Mono",monospace';ctx.fillStyle=css('--ink');ctx.textAlign=x>g.x1-70?'right':'left';ctx.textBaseline='top';ctx.fillText(`t=${(i*R.dt).toFixed(3)} s`,x+(x>g.x1-70?-6:6),g.y0+2)}
+}
+const drawAll=()=>CH.forEach(drawChart),ovAll=()=>CH.forEach(drawOverlay);
+CH.forEach(c=>{const fig=$('f_'+c.id),ov=fig.querySelectorAll('canvas')[1];
+  const tAt=e=>{const r=ov.getBoundingClientRect(),g=c.g;if(!g)return null;const t=g.t0+(e.clientX-r.left-g.x0)/(g.x1-g.x0)*(g.t1-g.t0);return Math.max(g.t0,Math.min(g.t1,t))};
+  const vAt=e=>{const r=ov.getBoundingClientRect(),g=c.g;const yy=Math.max(g.y0,Math.min(g.y1,e.clientY-r.top));return(g.lo+(g.y1-yy)/(g.y1-g.y0)*(g.hi-g.lo))/g.sc};
+  ov.addEventListener('pointermove',e=>{hoverT=tAt(e);if(drag){drag.b=hoverT;drag.vb=vAt(e)*c.g.sc;drag.px1=e.clientX;drag.py1=e.clientY}ovAll()});
+  ov.addEventListener('pointerleave',()=>{if(!drag){hoverT=null;ovAll()}});
+  ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;const t=tAt(e);if(t==null)return;const v=vAt(e)*c.g.sc;drag={c,a:t,b:t,va:v,vb:v,px0:e.clientX,py0:e.clientY,px1:e.clientX,py1:e.clientY};ov.setPointerCapture(e.pointerId)});
+  ov.addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=null;const zx=Math.abs(d.px1-d.px0)>8,zy=Math.abs(d.py1-d.py0)>12,a=Math.min(d.a,d.b),b=Math.max(d.a,d.b);let ch=false;
+    if(zx&&b-a>R.dt*4){view=[a,b];ch=true}if(zy){const lo=Math.min(d.va,d.vb),hi=Math.max(d.va,d.vb);if(hi-lo>1e-9){c.yv=[lo,hi];ch=true}}ch?drawAll():ovAll()});
+  ov.addEventListener('dblclick',()=>{resetView()});
+  new ResizeObserver(()=>drawChart(c)).observe(fig)});
+function resetView(){CH.forEach(c=>c.yv=null);if(R){view=[0,R.ch.t[R.n-1]||R.p.tEnd];drawAll()}}
+$('reset').onclick=resetView;
+$('charts').addEventListener('change',e=>{const d=e.target.dataset;if(!d)return;
+  if(d.lc){const c=CH.find(x=>x.id===d.lc),P=cpref(d.lc);P.hide=P.hide.filter(k=>k!==d.lk);if(!e.target.checked)P.hide.push(d.lk);saveCP();drawChart(c)}
+  else if(d.mm){const c=CH.find(x=>x.id===d.mm),P=cpref(d.mm);P[d.k]=e.target.checked;saveCP();drawChart(c)}
+  else if(d.dc){const c=CH.find(x=>x.id===d.dc),P=cpref(d.dc);P[d.ax==='x'?'nx':'ny']=+e.target.value;saveCP();drawChart(c)}});
+$('evLab').checked=showEvLab;$('evLab').onchange=e=>{showEvLab=e.target.checked;try{localStorage.setItem('gen-transient-evlab',showEvLab?'1':'0')}catch(_){}drawAll()};
+
+// ---------- results ----------
+function tileData(){
+  const ch=R.ch,n=R.n,p=R.p,Ib=R.Ib;let fmin=Infinity,tfmin=0,fmax=-Infinity,vmin=Infinity,vmax=-Infinity,imax=0,timax=0,rocof=0;
+  const w=Math.max(1,Math.round(0.1/R.dt));
+  for(let i=0;i<n;i++){const f=ch.f[i];if(f<fmin){fmin=f;tfmin=ch.t[i]}if(f>fmax)fmax=f;const v=ch.vt[i];if(v<vmin)vmin=v;if(v>vmax)vmax=v;if(ch.i[i]>imax){imax=ch.i[i];timax=ch.t[i]}
+    if(i>=w){const r=Math.abs(ch.f[i]-ch.f[i-w])/(w*R.dt);if(r>rocof)rocof=r}}
+  const ph=units==='phys';return[
+   [ph?fmin.toFixed(3)+' Hz':(fmin/p.f0).toFixed(4)+' pu','Frequency nadir, at '+tfmin.toFixed(2)+' s'],
+   [ph?fmax.toFixed(3)+' Hz':(fmax/p.f0).toFixed(4)+' pu','Frequency peak'],
+   [rocof.toFixed(2)+' Hz/s','Max ROCOF (100 ms window)'],
+   [vmin.toFixed(3)+' – '+vmax.toFixed(3),'Terminal V range, pu'],
+   [ph?Math.round(imax*Ib).toLocaleString()+' A':imax.toFixed(2)+' pu','Peak RMS current, at '+timax.toFixed(2)+' s'],
+   [ph?(ch.f[n-1]).toFixed(3)+' Hz':(ch.f[n-1]/p.f0).toFixed(4)+' pu','Final frequency'],
+  ]}
+function tiles(){const T=tileData();$('tiles').innerHTML=T.map(([b,s])=>`<div class="tile"><b>${b}</b><span>${s}</span></div>`).join('')}
+function run(){
+  const p=readP();updDerived();save();
+  const t0=performance.now();const r=simulate(p);
+  if(r.err){$('status').textContent=r.err;$('status').className='status bad';return}
+  R=r;const ms=performance.now()-t0;
+  const msg=[];if(r.diverged)msg.push(r.diverged);{const ve=evs=>evs.filter(e=>e.type==='vref'&&R0t>=e.t&&!(e.d>0&&R0t>=e.t+e.d)).reduce((s,e)=>s+e.a,0);const R0t=r.ch.t[r.n-1],vt=r.ch.vt[r.n-1],vs=p.Vset+ve(r.evs);if(p.exc!=='MANUAL'&&Math.abs(vt-vs)>0.03)r.warn.push(`terminal voltage ${vt.toFixed(3)} pu not restored to ${vs.toFixed(3)} pu at the end — check whether the excitation system is at a limit (sample-data ceilings are for the reference machine, not yours) or still settling`)}if(r.warn.length)msg.push('Warning: '+r.warn.join('; ')+'.');
+  msg.push(`${(r.n-1).toLocaleString()} steps of ${p.dt*1000} ms (${p.method.toUpperCase()}) in ${ms.toFixed(0)} ms. Initial Pm ${r.Pm0.toFixed(3)} pu, Efd ${r.Efd0.toFixed(3)} pu, base current ${r.Ib.toFixed(1)} A.`);
+  $('ssInfo').textContent=`Initial state: Pm ${r.Pm0.toFixed(3)} pu (${(r.Pm0*p.S).toFixed(2)} MW), Efd ${r.Efd0.toFixed(3)} pu, stator current ${(r.ch.i[0]*r.Ib).toFixed(0)} A, load-bus voltage ${r.ch.vl[0].toFixed(3)} pu.`;
+  $('status').textContent=msg.join(' ');$('status').className='status'+(r.diverged||r.warn.length?' bad':'');
+  view=[0,r.ch.t[r.n-1]];CH.forEach(c=>c.yv=null);motCharts();tiles();drawAll()}
+function motCharts(){if(!R)return;const ms=CH.find(c=>c.id==='ms'),mi=CH.find(c=>c.id==='mi');ms.s=R.motors.map((m,j)=>['ms'+j,m.name]);mi.s=R.motors.map((m,j)=>[(units==='phys'?'mia':'mip')+j,m.name]);
+  for(const c of [ms,mi]){$('cw_'+c.id).hidden=!c.s.length;$('l_'+c.id).innerHTML=legHTML(c)}}
+let tm;function sched(){clearTimeout(tm);tm=setTimeout(run,350)}
+aside.addEventListener('input',e=>{if(e.target.id&&e.target.id.startsWith('p_')){sched();if(e.target.id==='p_S')renderGov();if(e.target.id==='p_kV'||e.target.id==='p_f0')renderMotors()}});
+$('run').onclick=run;
+$('preset').onchange=e=>{const P=PRESETS[e.target.value];if(!P)return;writeP(P.p);excType=P.exc;excVals[excType]=P.excP?{...P.excP}:excDef(excType);renderExc();govType=P.gov;govVals[govType]=P.govP?{...P.govP}:govDef(govType);renderGov();events=P.ev.map(x=>({...x}));renderEvents();e.target.value='';run()};
+const setU=u=>{units=u;$('uPhys').setAttribute('aria-pressed',u==='phys');$('uPu').setAttribute('aria-pressed',u==='pu');CH.forEach(c=>c.yv=null);if(typeof mz!=='undefined')mz.x=mz.y=null;if(R){motCharts();tiles();drawAll()}if(typeof drawMot==='function')drawMot()};
+$('uPhys').onclick=()=>setU('phys');$('uPu').onclick=()=>setU('pu');
+
+// ---------- CSV & settings ----------
+function csv(){if(!R)return'';const c=R.ch,p=R.p,Ib=R.Ib;const rows=['t_s,Vt_kV,Vload_kV,f_Hz,I_A,P_MW,Q_Mvar,Pm_MW,Efd_pu,Ifd_pu,Vt_pu,Vload_pu,I_pu'];
+  for(let i=0;i<R.n;i++)rows.push([c.t[i].toFixed(6),(c.vt[i]*p.kV).toFixed(5),(c.vl[i]*p.kV).toFixed(5),c.f[i].toFixed(5),(c.i[i]*Ib).toFixed(3),(c.pe[i]*p.S).toFixed(5),(c.qe[i]*p.S).toFixed(5),(c.pm[i]*p.S).toFixed(5),c.efd[i].toFixed(5),c.ifd[i].toFixed(5),c.vt[i].toFixed(6),c.vl[i].toFixed(6),c.i[i].toFixed(6)].join(','));return rows.join('\n')}
+$('csvCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());$('csvMsg').textContent='CSV copied to clipboard.'}catch(e){$('csvMsg').textContent='Clipboard blocked here — use Download CSV.'}};
+const cfg=()=>{const p=readP();delete p.excP;delete p.govP;const mo=p.motors;delete p.motors;return JSON.stringify({app:'islanded-generator-transients',version:1,project:{...proj},params:p,exc:excType,excVals,gov:govType,govVals,motors:mo,events},null,1)};
+function loadExc(o){if(o.exc&&EXC.M[o.exc])excType=o.exc;if(o.excVals&&typeof o.excVals==='object')for(const t in o.excVals)if(EXC.M[t]){const d=excDef(t);for(const k in d){const v=+o.excVals[t][k];if(isFinite(v))d[k]=v}excVals[t]=d}renderExc();if(o.gov&&GOV.M[o.gov])govType=o.gov;if(o.govVals&&typeof o.govVals==='object')for(const t in o.govVals)if(GOV.M[t]){const d=govDef(t);for(const k in d){const v=+o.govVals[t][k];if(isFinite(v))d[k]=v}govVals[t]=d}renderGov()}
+function save(){try{localStorage.setItem('gen-transient-v1',cfg())}catch(e){}}
+// ---------- project info, files, database, PDF ----------
+let proj={name:'',client:'',task:'',doc:'',rev:'0'};
+const cleanName=s=>String(s??'').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'-').replace(/\s+/g,' ').trim();
+function fileBase(){const {name,client,task,doc,rev}=proj;if(![name,client,task,doc].some(x=>String(x).trim()))return'generator transient study';
+  return cleanName(`${client}-${task}-calc-${doc} Rev${rev} ${name} transient study`)}
+function renderProj(){for(const [k] of PJ){const el=$('pj_'+k);if(el&&el.value!==proj[k])el.value=proj[k]}$('fname').textContent=fileBase()}
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.pj;if(k){proj[k]=e.target.value;$('fname').textContent=fileBase();save()}});
+// file saving: Claude downloads capability, or a plain download link outside Claude
+const inClaude=!!(window.claude&&typeof window.claude.use==='function');
+const dlP=inClaude?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+async function saveFile(name,data,mime,say){
+  const dl=await dlP;
+  if(dl){try{await dl.save({filename:name,data});say('Saved “'+name+'”.')}catch(e){say(e&&e.code==='declined'?'Save cancelled.':'Could not save the file'+(e&&e.message?': '+e.message:'.'))}return}
+  if(inClaude){say('Saving files is not available in this view.');return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:mime}));a.download=name;document.body.appendChild(a);a.click();a.remove();say('Downloaded “'+name+'”.')}catch(e){say('This browser blocked the download.')}}
+const sayFile=t=>{$('fileMsg').textContent=t},sayOut=t=>{$('csvMsg').textContent=t};
+function applyCfg(o,doRun=true){
+  if(!o||typeof o!=='object')throw new Error('not a configuration');
+  if(o.params)writeP(o.params);loadExc(o);
+  if(Array.isArray(o.events)){events=o.events.filter(e=>e&&EVTYPES[e.type]).map(e=>({t:+e.t||0,type:e.type,a:+e.a||0,b:+e.b||0,d:+e.d||0}));renderEvents()}
+  if(o.project&&typeof o.project==='object')for(const [k] of PJ)proj[k]=String(o.project[k]??'');
+  if(Array.isArray(o.motors)){motors=o.motors.slice(0,8).map((m,i)=>MOT.sanitize(m,i));renderMotors()}
+  renderProj();updDerived();if(doRun)run()}
+// ---- project file: JSON or CSV ----
+const csvQ=v=>{const s=String(v??'');return /[",\r\n]/.test(s)||/^\s|\s$/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+function cfgCsv(){const o=JSON.parse(cfg()),L=[['section','key','value']];
+  L.push(['meta','app',o.app],['meta','version',o.version],['meta','saved',new Date().toISOString()]);
+  for(const k in o.project)L.push(['project',k,o.project[k]]);
+  for(const k in o.params)L.push(['params',k,o.params[k]]);
+  L.push(['gov','type',o.gov]);for(const t in o.govVals)for(const k in o.govVals[t])L.push(['gov.'+t,k,o.govVals[t][k]]);
+  L.push(['exc','type',o.exc]);for(const t in o.excVals)for(const k in o.excVals[t])L.push(['exc.'+t,k,o.excVals[t][k]]);
+  o.events.forEach((e,i)=>{for(const k of ['t','type','a','b','d'])L.push(['event.'+(i+1),k,e[k]])});
+  (o.motors||[]).forEach((m,i)=>{for(const k of MOT.KEYS)L.push(['motor.'+(i+1),k,m[k]])});
+  return L.map(r=>r.map(csvQ).join(',')).join('\r\n')+'\r\n'}
+function parseCsv(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^﻿/,'');
+  for(let i=0;i<txt.length;i++){const c=txt[i];
+    if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}
+  if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x!==''))}
+function csvToCfg(txt){const rows=parseCsv(txt);if(!rows.length||rows[0][0].trim().toLowerCase()!=='section')throw new Error('missing section,key,value header');
+  const o={project:{},params:{},govVals:{},excVals:{},events:[],motors:[]};const num=v=>{const n=Number(v);return v.trim()!==''&&isFinite(n)?n:v};
+  for(const [s0,k0,v=''] of rows.slice(1)){const s=String(s0).trim(),k=String(k0??'').trim();
+    if(s==='project')o.project[k]=v;else if(s==='params')o.params[k]=num(v);
+    else if(s==='gov'&&k==='type')o.gov=v.trim();else if(s==='exc'&&k==='type')o.exc=v.trim();
+    else if(s.startsWith('gov.')){const t=s.slice(4);(o.govVals[t]||(o.govVals[t]={}))[k]=num(v)}
+    else if(s.startsWith('exc.')){const t=s.slice(4);(o.excVals[t]||(o.excVals[t]={}))[k]=num(v)}
+    else if(s.startsWith('motor.')){const i=parseInt(s.slice(6),10)-1;if(i>=0&&i<8)(o.motors[i]||(o.motors[i]={}))[k]=v}
+    else if(s.startsWith('event.')){const i=parseInt(s.slice(6),10)-1;if(i>=0&&i<500){const e=o.events[i]||(o.events[i]={});e[k]=k==='type'?v.trim():num(v)}}}
+  o.events=o.events.filter(Boolean);o.motors=o.motors.filter(Boolean);return o}
+try{const f=localStorage.getItem('gen-transient-fmt');if(f==='csv')$('cfgFmt').value='csv'}catch(e){}
+$('cfgFmt').onchange=e=>{try{localStorage.setItem('gen-transient-fmt',e.target.value)}catch(_){}};
+$('cfgExport').onclick=()=>{const csvF=$('cfgFmt').value==='csv';saveFile(fileBase()+(csvF?'.csv':'.json'),csvF?cfgCsv():cfg(),csvF?'text/csv':'application/json',sayFile)};
+$('cfgImport').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const txt=await f.text(),isCsv=/\.csv$/i.test(f.name)||/^﻿?\s*section\s*,/i.test(txt);applyCfg(isCsv?csvToCfg(txt):JSON.parse(txt));sayFile('Opened “'+f.name+'”.')}catch(err){sayFile('That file is not a valid project file ('+err.message+').')}};
+$('csvDl').onclick=()=>saveFile(fileBase()+' results.csv',csv(),'text/csv',sayOut);
+// ---- PDF report ----
+const JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+let jsPdfP=null;
+function loadJsPdf(){return jsPdfP||(jsPdfP=new Promise((res,rej)=>{if(window.jspdf)return res(window.jspdf);const s=document.createElement('script');s.src=JSPDF_URL;
+  s.onload=()=>window.jspdf?res(window.jspdf):rej(new Error('PDF library failed to start'));s.onerror=()=>{jsPdfP=null;rej(new Error('could not load the PDF library'))};document.head.appendChild(s)}))}
+const PRINT=['#17767b','#8f720a','#5b3fd6'];
+function printChart(c,W,H){const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);const [uLab,uF]=c.u(),sc=uF(R.p,R),ch=R.ch,n=R.n,dt=R.dt,t0=0,t1=ch.t[n-1]||R.p.tEnd;
+  const g={x0:110,x1:W-24,y0:64,y1:H-50},CP=cpref(c.id);let lo=Infinity,hi=-Infinity;for(const [k] of c.s){if(isHid(c,k))continue;const a=ch[k];for(let i=0;i<n;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
+  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0,mmOn=cpref(c.id).mn||cpref(c.id).mx,pad=(hi-lo)*(mmOn?0.16:0.08)||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;let yt=nice(lo,hi,5);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}if(CP.ny)yt=divTicks(lo,hi,CP.ny);
+  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0);const PEF='19px Helvetica,Arial,sans-serif',PRH=28;const PL=showEvLab?evLayout(x,PEF,X,g.x0,g.x1,t0,t1,4):{items:[],rows:0};if(PL.rows)g.y0=56+PL.rows*PRH+6;
+  const Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
+  x.fillStyle='#111';x.font='bold 26px Helvetica,Arial,sans-serif';x.textBaseline='alphabetic';x.textAlign='left';x.fillText(c.title.replace(/<\/?sub>/g,'')+'  ('+uLab+')',g.x0,34);
+  let lx=W-24;x.font='22px Helvetica,Arial,sans-serif';x.textAlign='right';for(let j=c.s.length-1;j>=0;j--){if(isHid(c,c.s[j][0]))continue;const lab=String(c.s[j][1]).replace('_','');x.fillStyle='#333';x.fillText(lab,lx,34);lx-=x.measureText(lab).width+10;x.fillStyle=(c.pcol||PRINT)[j%8];x.fillRect(lx-26,26,26,5);lx-=44}
+  x.font=PEF;evDraw(x,PL,X,g.y0,g.y1,PRH,19,'#222','#eef0f6','#999',56);
+  for(const e of R.evs){if(e.type.startsWith('fault')&&e.d>0){x.fillStyle='rgba(220,60,40,.12)';x.fillRect(X(e.t),g.y0,Math.max(X(e.t+e.d)-X(e.t),2),g.y1-g.y0)}
+    if(e.t>=t0&&e.t<=t1){x.strokeStyle='#bbb';x.setLineDash([6,6]);x.beginPath();x.moveTo(X(e.t),g.y0);x.lineTo(X(e.t),g.y1);x.stroke();x.setLineDash([])}}
+  x.strokeStyle='#e3e3e3';x.lineWidth=2;x.fillStyle='#444';x.font='20px Helvetica,Arial,sans-serif';x.textAlign='right';x.textBaseline='middle';
+  for(const v of yt.ticks){const y=Y(v);x.beginPath();x.moveTo(g.x0,y);x.lineTo(g.x1,y);x.stroke();x.fillText(fmt(v,yt.st),g.x0-12,y)}
+  const xt=CP.nx?divTicks(t0,t1,CP.nx):nice(t0,t1,8);x.textAlign='center';x.textBaseline='top';for(const v of xt.ticks)if(v>=t0&&v<=t1+1e-9){x.fillText(fmt(v,xt.st),X(v),g.y1+10);if(CP.nx){x.strokeStyle='#e3e3e3';x.beginPath();x.moveTo(X(v),g.y0);x.lineTo(X(v),g.y1);x.stroke()}}
+  x.textAlign='right';x.fillText('time (s)',g.x1,g.y1+30);x.strokeStyle='#888';x.lineWidth=2;x.strokeRect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);
+  x.lineWidth=3;x.lineJoin='round';const px=Math.floor(g.x1-g.x0);
+  c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=ch[k];x.strokeStyle=(c.pcol||PRINT)[j%8];x.beginPath();
+    if(n<=px*2){for(let i=0;i<n;i++){const xx=X(i*dt),yy=Y(a[i]*sc);i?x.lineTo(xx,yy):x.moveTo(xx,yy)}}
+    else for(let p=0;p<px;p++){const s=Math.floor(p*(n-1)/px),e=Math.floor((p+1)*(n-1)/px);let mn=Infinity,mx=-Infinity;for(let i=s;i<=e;i++){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const xx=g.x0+p+.5;p?x.lineTo(xx,Y(mn*sc)):x.moveTo(xx,Y(mn*sc));x.lineTo(xx,Y(mx*sc))}
+    x.stroke()});
+  mmDraw(x,c,X,Y,sc,t0,t1,j=>(c.pcol||PRINT)[j%8],'18px Helvetica,Arial,sans-serif','#222','rgba(255,255,255,.9)',g,yt.st);
+  return cv.toDataURL('image/jpeg',0.9)}
+const pdfTxt=s=>String(s??'').replace(/<\/?sub>/g,'').replace(/Ω/g,'ohm').replace(/θ/g,'theta ').replace(/[−–—]/g,'-').replace(/·/g,'-').replace(/[“”]/g,'"').replace(/’/g,"'").replace(/…/g,'...').replace(/→/g,'->').replace(/Δ/g,'delta ').replace(/[^\x09\x0a\x0d\x20-\x7e\xa0-\xff]/g,'');
+async function exportPdf(say){
+  if(!R){say('Run the simulation first.');return}say('Building PDF…');
+  let J;try{J=await loadJsPdf()}catch(e){say('PDF export unavailable: '+e.message+'.');return}
+  const doc=new J.jsPDF({unit:'pt',format:'letter'}),PW=612,PH=792,M=48,base=fileBase(),p=R.p;let y=M;
+  const need=h=>{if(y+h>PH-M-18){doc.addPage();y=M}};
+  const head=t=>{need(34);y+=8;doc.setFont('helvetica','bold');doc.setFontSize(11.5);doc.setTextColor(20);doc.text(pdfTxt(t),M,y);y+=5;doc.setDrawColor(190);doc.line(M,y,PW-M,y);y+=13};
+  const grid=(rows,cols)=>{doc.setFontSize(8.6);const cw=(PW-2*M)/cols;for(let i=0;i<rows.length;i+=cols){need(13);for(let j=0;j<cols&&i+j<rows.length;j++){const [l,v]=rows[i+j];const xx=M+j*cw;
+    doc.setFont('helvetica','normal');doc.setTextColor(90);const lt=pdfTxt(l);doc.text(lt,xx,y);doc.setFont('helvetica','bold');doc.setTextColor(20);doc.text(pdfTxt(v),xx+cw-8,y,{align:'right'})}y+=13}};
+  const para=(t,size=9)=>{doc.setFont('helvetica','normal');doc.setFontSize(size);doc.setTextColor(60);for(const ln of doc.splitTextToSize(pdfTxt(t),PW-2*M)){need(12);doc.text(ln,M,y);y+=11.5}};
+  // title block
+  doc.setFont('helvetica','bold');doc.setFontSize(17);doc.setTextColor(10);doc.text('Islanded generator transient study',M,y+6);y+=24;
+  doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(80);doc.text(doc.splitTextToSize(pdfTxt(base),PW-2*M),M,y);y+=16;
+  head('Project');grid([['Project name',proj.name||'—'],['Client number',proj.client||'—'],['Task number',proj.task||'—'],['Document number',proj.doc||'—'],['Revision',proj.rev||'—'],['Date',new Date().toLocaleDateString()]],2);
+  head('Key results');grid(tileData().map(([v,l])=>[l,v]),2);
+  if($('status').textContent)para($('status').textContent,8.5);
+  head('Generator');grid([['Rated power',p.S+' MVA'],['Rated voltage',p.kV+' kV'],['Frequency',p.f0+' Hz'],['Poles',p.poles],['Rated current',R.Ib.toFixed(1)+' A'],['H',p.H+' s'],['D',p.D],
+    ...SPEC.find(s=>s.g.startsWith('Electrical')).items.map(([id,l,u])=>[l,p[id]+(u&&u!=='pu'?' '+u:'')])],3);
+  const lib=(title,M_,P_)=>{head(title);const m=M_;para(m.d+'.',8.5);if(m.P.length)grid(m.P.map(([k,d,l,u])=>[l||k,(P_[k]??d)+(u?' '+u:'')]),3)};
+  lib('Governor: '+p.gov,GOV.M[p.gov],p.govP);lib('Excitation system: '+p.exc,EXC.M[p.exc],p.excP);grid([['Voltage sensing Tr',p.Tr+' s']],3);
+  if(motors.length){head('Induction motors');doc.setFontSize(8.2);
+    for(const [j,m] of motors.entries()){const ch_=mCache[j]||{R:MOT.rated(m),st:MOT.stiffStart(m,MOT.rated(m))};const Rm=ch_.R,st=ch_.st,ia=Rm.S/(Math.sqrt(3)*p.kV);
+      need(40);doc.setFont('helvetica','bold');doc.setTextColor(20);doc.text(pdfTxt(m.name),M,y);doc.setFont('helvetica','normal');doc.setTextColor(90);
+      doc.text(pdfTxt(m.insim?(m.state==='run'?'In islanded run: running at t = 0':'In islanded run: starts at '+m.tstart+' s'):'Not in islanded run'),PW-M,y,{align:'right'});y+=12;
+      grid([['Rating',m.hp+' HP, '+Rm.S.toFixed(0)+' kVA'],['FLA',ia.toFixed(1)+' A'],['H',m.H+' s'],['Load',({quad:'fan/pump',lin:'linear',const:'constant'})[m.load]+', '+m.lf+'%'],
+        ['Starting',m.method==='auto'?'autotransformer':'across the line'],...(m.method==='auto'?[['Tap / transfer speed',m.tap+'% / '+m.trans+'%']]:[]),['Full-load slip',(Rm.sfl*100).toFixed(2)+'%'],['LRA',Rm.lra.toFixed(2)+' x FLA'],['LRT',(Rm.lrt*100).toFixed(0)+'%'],['BDT',(Rm.bdt*100).toFixed(0)+'%'],
+        ['Rs / Xs / Xm',m.rs+' / '+m.xs+' / '+m.xm],['Rr run / locked',m.rr0+' / '+m.rr1],['Xr run / locked',m.xr0+' / '+m.xr1],
+        ['Stiff-source start',st.stall!==null?'stalls at '+(st.stall*100).toFixed(0)+'%':st.acc!==null?st.acc.toFixed(2)+' s':'> 30 s']],3);y+=3}}
+  head('Operating point, load and feeder');grid(SPEC.filter(s=>s.tab==='ev').flatMap(s=>s.items).map(([id,l,u])=>[l,p[id]+(u?' '+u:'')]),3);
+  head('Events');if(!R.evs.length)para('None — steady-state run.');
+  else{doc.setFontSize(8.6);for(const e of R.evs){const T=EVTYPES[e.type];need(13);doc.setFont('helvetica','bold');doc.setTextColor(20);doc.text(e.t+' s',M,y);doc.setFont('helvetica','normal');doc.text(pdfTxt(T.n),M+50,y);
+    doc.setTextColor(70);doc.text(pdfTxt([0,1,2].filter(j=>T.v[j]!=='—').map(j=>T.v[j]+' = '+[e.a,e.b,e.d][j]).join(';  ')),M+210,y);y+=13}}
+  head('Simulation');grid([['Duration',p.tEnd+' s'],['Timestep',p.dt+' s'],['Integrator',p.method.toUpperCase()],['Units',units==='phys'?'kV, Hz, A':'per unit']],3);
+  // charts
+  doc.addPage();y=M;doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(10);doc.text('Results',M,y);y+=14;
+  const iw=PW-2*M,ih=iw*520/1600;for(const c of CH){if(!c.s.length)continue;need(ih+10);doc.addImage(printChart(c,1600,520),'JPEG',M,y,iw,ih);y+=ih+12}
+  if(motSeries().length){const keep=mQty;for(const q of ['i','w']){mQty=q;need(ih+10);const cv=document.createElement('canvas');cv.width=1600;cv.height=520;plotMot(cv,1600,520,true);doc.addImage(cv.toDataURL('image/jpeg',0.9),'JPEG',M,y,iw,ih);y+=ih+12}mQty=keep}
+  const np=doc.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(120);
+    doc.text(doc.splitTextToSize(pdfTxt(base),PW-2*M-70)[0],M,PH-28);doc.text('Page '+i+' of '+np,PW-M,PH-28,{align:'right'})}
+  await saveFile(base+'.pdf',doc.output('blob'),'application/pdf',say)}
+$('pdfBtn').onclick=()=>exportPdf(sayOut);$('pdfBtn2').onclick=()=>exportPdf(sayFile);
+
+// ---------- motors tab ----------
+let motors=[MOT.sanitize({insim:false},0)];const mCache=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let mQty='i';const mz={x:null,y:null};let mG=null,mdrag=null;
+const MF=[['Rating',[['hp','Rated output','HP'],['eff','Nameplate efficiency','%'],['pf','Nameplate power factor','%'],['poles','Poles',''],['H','Inertia constant H (motor + load)','s']]],
+ ['Equivalent circuit (pu on motor kVA)',[['rs','Stator R<sub>s</sub>',''],['xs','Stator X<sub>s</sub>',''],['xm','Magnetising X<sub>m</sub>',''],['rr0','Rotor R<sub>r</sub> running',''],['rr1','Rotor R<sub>r</sub> locked',''],['xr0','Rotor X<sub>r</sub> running',''],['xr1','Rotor X<sub>r</sub> locked','']]],
+ ['Driven load',[['load','Load torque','',[['quad','Fan / pump (∝ speed²)'],['lin','Linear (∝ speed)'],['const','Constant (conveyor, compressor)']]],['lf','Load at rated speed','% of rated torque']]],
+ ['Starting',[['method','Starting method','',[['dol','Across the line (DOL)'],['auto','Autotransformer']]],['tap','Autotransformer tap','%'],['trans','Transition at speed','%']]],
+ ['Islanded simulation',[['insim','Include in islanded simulation','',null,'chk'],['state','Initial condition','',[['start','Starts during the run'],['run','Running at t = 0']]],['tstart','Start time','s']]]];
+function mChar(j){const m=motors[j],kV=parseFloat($('p_kV').value)||1,f0=parseFloat($('p_f0').value)||60,R=MOT.rated(m),st=MOT.stiffStart(m,R);mCache[j]={R,st};
+  const ia=R.S/(Math.sqrt(3)*kV),ns=120*f0/m.poles,wm=2*Math.PI*ns/60,J=2*m.H*R.S*1000/(wm*wm);
+  const rows=[['Rated kVA',R.S.toFixed(0)],['Full-load current',ia.toFixed(1)+' A'],['Full-load speed',(ns*(1-R.sfl)).toFixed(0)+' rpm ('+(R.sfl*100).toFixed(2)+'% slip)'],
+    ['Locked-rotor current',R.lra.toFixed(2)+' × FLA ('+(R.lra*ia).toFixed(0)+' A)'],['Locked-rotor torque',(R.lrt*100).toFixed(0)+'% of rated'],['Breakdown torque',(R.bdt*100).toFixed(0)+'% of rated'],
+    ['Circuit PF at full load',(R.pffl*100).toFixed(1)+'%'],['Equivalent J',J.toFixed(1)+' kg·m²'],
+    ['Stiff-source start',st.stall!==null?'STALLS at '+(st.stall*100).toFixed(0)+'% speed':st.acc!==null?'accelerates in '+st.acc.toFixed(2)+' s'+(st.trans!==null?' (transfer at '+st.trans.toFixed(2)+' s)':''):'does not reach speed in 30 s']];
+  return{rows,bad:st.stall!==null||st.acc===null||!R.valid}}
+function renderMotors(){const box=$('motCards');if(!box)return;box.innerHTML=motors.map((m,j)=>{const c=mChar(j);return `<div class="mcard" data-j="${j}">
+  <div class="mhead"><i style="background:${MCOL[j%8]}"></i><input class="mname" data-m="name" value="${esc(m.name)}" aria-label="Motor name">
+  <label class="tog"><input type="checkbox" data-m="show" ${m.show?'checked':''}> Plot</label><button data-mact="dup" aria-label="Duplicate">Copy</button><button data-mact="del" aria-label="Delete motor">×</button></div>
+  ${MF.map(([g,fs])=>`<h4>${g}</h4><div class="grid">${fs.map(([k,l,u,opts,typ])=>`<label for="m${j}_${k}">${l}${u?` <small>${u}</small>`:''}</label>${typ==='chk'?`<input id="m${j}_${k}" type="checkbox" data-m="${k}" ${m[k]?'checked':''} class="chk">`:opts?`<select id="m${j}_${k}" data-m="${k}">${opts.map(([v,t])=>`<option value="${v}" ${m[k]===v?'selected':''}>${t}</option>`).join('')}</select>`:`<input id="m${j}_${k}" type="number" step="any" inputmode="decimal" data-m="${k}" value="${m[k]}">`}`).join('')}</div>`).join('')}
+  <h4>Characteristics at rated voltage</h4><dl class="mchar ${c.bad?'bad':''}" id="mc${j}">${c.rows.map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>`}).join('')||'<p class="note">No motors yet.</p>';
+  $('addMot').disabled=motors.length>=8;renderMotLegend();drawMot()}
+function renderMotLegend(){$('motLeg').innerHTML=motors.map((m,j)=>`<label class="tog"><input type="checkbox" data-mshow="${j}" ${m.show?'checked':''}><i style="background:${MCOL[j%8]}"></i>${esc(m.name)}</label>`).join('')}
+function updChar(j){const c=mChar(j),el=$('mc'+j);if(el){el.className='mchar'+(c.bad?' bad':'');el.innerHTML=c.rows.map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}}
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.m,card=e.target.closest&&e.target.closest('.mcard');if(!k||!card)return;const j=+card.dataset.j,m=motors[j];
+  if(e.target.type==='checkbox')m[k]=e.target.checked;else if(typeof MOT.DEF[k]==='number'){const v=parseFloat(e.target.value);if(!isFinite(v))return;m[k]=v}else m[k]=e.target.value;
+  if(k==='name'){renderMotLegend();save();if(m.insim)sched();return}if(k==='show'){renderMotLegend();drawMot();save();return}
+  updChar(j);drawMot();sched()});
+document.addEventListener('change',e=>{const j=e.target.dataset&&e.target.dataset.mshow;if(j!==undefined){motors[+j].show=e.target.checked;const c=document.querySelector(`.mcard[data-j="${j}"] input[data-m="show"]`);if(c)c.checked=e.target.checked;drawMot();save()}});
+document.addEventListener('click',e=>{const a=e.target.dataset&&e.target.dataset.mact;if(!a)return;const j=+e.target.closest('.mcard').dataset.j;
+  if(a==='del')motors.splice(j,1);else if(a==='dup'&&motors.length<8)motors.splice(j+1,0,{...motors[j],name:motors[j].name+' (copy)'});renderMotors();sched()});
+$('addMot').onclick=()=>{if(motors.length>=8)return;motors.push(MOT.sanitize({},motors.length));renderMotors();sched()};
+$('mQty').onchange=e=>{mQty=e.target.value;mz.x=mz.y=null;drawMot()};
+function motSeries(){const kV=parseFloat($('p_kV').value)||1;return motors.map((m,j)=>({m,j,c:mCache[j]})).filter(o=>o.m.show&&o.c).map(o=>{const st=o.c.st,ia=o.c.R.S/(Math.sqrt(3)*kV);
+  const y=mQty==='w'?st.w.map(v=>v*100):mQty==='t'?st.te.map(v=>v*100):units==='phys'?st.i.map(v=>v*ia):st.i;return{...o,t:st.t,y,y2:mQty==='t'?st.tl.map(v=>v*100):null}})}
+const mUnit=()=>mQty==='w'?'speed, % of synchronous':mQty==='t'?'torque, % of rated (dashed = load)':units==='phys'?'line current, A':'line current, × FLA';
+function plotMot(cv,W,H,print){const x=cv.getContext('2d'),S=motSeries(),col=print?MPRINT:MCOL;const ink=print?'#333':css('--muted'),grid=print?'#e3e3e3':'rgba(166,175,216,.14)',fs=print?20:12;
+  if(print){x.fillStyle='#fff';x.fillRect(0,0,W,H)}else x.clearRect(0,0,W,H);
+  const g={x0:print?110:58,x1:W-(print?24:12),y0:print?60:10,y1:H-(print?50:24)};
+  if(print){x.fillStyle='#111';x.font='bold 26px Helvetica,Arial,sans-serif';x.textAlign='left';x.fillText('Motor starts on a stiff source — '+mUnit(),g.x0,34)}
+  if(!S.length){x.fillStyle=ink;x.font=`${fs+2}px "Red Hat Text",sans-serif`;x.textAlign='center';x.fillText('Tick “Plot” on a motor to show its start.',W/2,H/2);return}
+  let t1=0,lo=0,hi=-Infinity;for(const s of S){t1=Math.max(t1,s.t[s.t.length-1]);for(const v of s.y)hi=Math.max(hi,v);if(s.y2)for(const v of s.y2)hi=Math.max(hi,v)}hi=hi*1.06||1;
+  const nx=Math.max(3,Math.floor((g.x1-g.x0)/(print?140:90)));let yt=nice(lo,hi,5),xt=nice(0,t1,nx);hi=yt.b;let ta=0,tb=xt.b;
+  if(!print&&mz.x){[ta,tb]=mz.x;xt=nice(ta,tb,nx);xt.ticks=xt.ticks.filter(v=>v>=ta-1e-9&&v<=tb+1e-9)}
+  if(!print&&mz.y){[lo,hi]=mz.y;yt=nice(lo,hi,5);yt.ticks=yt.ticks.filter(v=>v>=lo-1e-9&&v<=hi+1e-9)}
+  const X=t=>g.x0+(t-ta)/(tb-ta)*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);if(!print)mG={g,ta,tb,lo,hi,X,Y};
+  x.strokeStyle=grid;x.lineWidth=print?2:1;x.fillStyle=ink;x.font=`${fs}px ${print?'Helvetica,Arial,sans-serif':'"Red Hat Mono",monospace'}`;x.textAlign='right';x.textBaseline='middle';
+  for(const v of yt.ticks){const y=Math.round(Y(v))+.5;x.beginPath();x.moveTo(g.x0,y);x.lineTo(g.x1,y);x.stroke();x.fillText(fmt(v,yt.st),g.x0-8,y)}
+  x.textAlign='center';x.textBaseline='top';xt.ticks.forEach((v,k)=>{if(X(v)>g.x0+10)x.fillText(fmt(v,xt.st)+(k===xt.ticks.length-1?' s':''),Math.min(X(v),g.x1-14),g.y1+6)});
+  x.save();x.beginPath();x.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);x.clip();x.lineJoin='round';for(const s of S){x.strokeStyle=col[s.j%8];x.lineWidth=print?3:2;for(const [arr,dash] of [[s.y,[]],[s.y2,print?[10,8]:[5,4]]]){if(!arr)continue;x.setLineDash(dash);x.beginPath();
+    const step=Math.max(1,Math.floor(arr.length/(g.x1-g.x0)/2));for(let i=0;i<arr.length;i+=step){const xx=X(s.t[i]),yy=Y(arr[i]);i?x.lineTo(xx,yy):x.moveTo(xx,yy)}x.stroke()}x.setLineDash([])}
+  x.restore();
+  if(print){let lx=g.x1;x.font='20px Helvetica,Arial,sans-serif';x.textAlign='right';x.textBaseline='alphabetic';for(let i=S.length-1;i>=0;i--){const n=S[i].m.name;x.fillStyle='#333';x.fillText(n,lx,g.y0-14);lx-=x.measureText(n).width+8;x.fillStyle=col[S[i].j%8];x.fillRect(lx-24,g.y0-22,24,5);lx-=40}}}
+function drawMot(){const fig=$('motFig');if(!fig||!fig.clientWidth)return;const cv=fig.querySelector('canvas'),d=devicePixelRatio||1,W=fig.clientWidth,H=fig.clientHeight;cv.width=W*d;cv.height=H*d;
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);plotMot(cv,W,H,false);$('mUnit').textContent=mUnit();
+  if(mdrag&&mG){const g=mG.g,zx=Math.abs(mdrag.px1-mdrag.px0)>8,zy=Math.abs(mdrag.py1-mdrag.py0)>12;const a=zx?Math.min(mdrag.x0,mdrag.x1):g.x0,b=zx?Math.max(mdrag.x0,mdrag.x1):g.x1,ya=zy?Math.min(mdrag.y0,mdrag.y1):g.y0,yb=zy?Math.max(mdrag.y0,mdrag.y1):g.y1;
+    x.fillStyle='rgba(247,228,99,.12)';x.fillRect(a,ya,b-a,yb-ya);x.strokeStyle='rgba(247,228,99,.7)';x.lineWidth=1;x.strokeRect(a+.5,ya+.5,b-a-1,yb-ya-1)}}
+new ResizeObserver(drawMot).observe($('motFig'));
+{const cv=$('motFig').querySelector('canvas');const pos=e=>{const r=cv.getBoundingClientRect(),g=mG.g;return[Math.max(g.x0,Math.min(g.x1,e.clientX-r.left)),Math.max(g.y0,Math.min(g.y1,e.clientY-r.top))]};
+  cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||!mG)return;const [px,py]=pos(e);mdrag={x0:px,y0:py,x1:px,y1:py,px0:e.clientX,py0:e.clientY,px1:e.clientX,py1:e.clientY};cv.setPointerCapture(e.pointerId)});
+  cv.addEventListener('pointermove',e=>{if(!mdrag)return;const [px,py]=pos(e);Object.assign(mdrag,{x1:px,y1:py,px1:e.clientX,py1:e.clientY});drawMot()});
+  cv.addEventListener('pointerup',()=>{if(!mdrag)return;const d=mdrag,G=mG;mdrag=null;const g=G.g,zx=Math.abs(d.px1-d.px0)>8,zy=Math.abs(d.py1-d.py0)>12;
+    const tv=px=>G.ta+(px-g.x0)/(g.x1-g.x0)*(G.tb-G.ta),vv=py=>G.lo+(g.y1-py)/(g.y1-g.y0)*(G.hi-G.lo);
+    if(zx){const a=tv(Math.min(d.x0,d.x1)),b=tv(Math.max(d.x0,d.x1));if(b-a>0.005)mz.x=[a,b]}if(zy){const lo=vv(Math.max(d.y0,d.y1)),hi=vv(Math.min(d.y0,d.y1));if(hi-lo>1e-6)mz.y=[lo,hi]}drawMot()});
+  cv.addEventListener('dblclick',()=>{mz.x=mz.y=null;drawMot()})}
+
+try{const s=localStorage.getItem('gen-transient-v1');if(s)applyCfg(JSON.parse(s),false)}catch(e){}
+renderProj();renderMotors();
+updDerived();run();
+}
+</script>
+</body>
+</html>

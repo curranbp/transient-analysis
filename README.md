@@ -1,6 +1,8 @@
 # Islanded Generator Transient Analysis
 
-A single-page browser tool for simulating the transient performance of a synchronous generator supplying an islanded system (microgrid). Open `index.html`; there is no build step and no server.
+A single-page browser tool for simulating the transient performance of a synchronous generator supplying an islanded system (microgrid). There is no build step and no server.
+
+The current release is **`transient-analysis_RevA.html`**. `index.html` redirects to it, so the GitHub Pages root link always opens the current revision.
 
 ## What it models
 
