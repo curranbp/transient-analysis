@@ -52,6 +52,10 @@ summary::after{content:"+";color:var(--muted)}details[open]>summary::after{conte
 h4{font:600 13px "Red Hat Text";color:var(--muted);margin:14px 2px 4px;padding-bottom:4px;border-bottom:1px dashed var(--line)}
 #ssInfo{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 #ssInfo:empty{display:none}
+.lgi{display:inline-flex;align-items:center;gap:0;cursor:pointer}.lgi input{width:16px;height:16px;margin:0 6px 0 0;min-height:0;accent-color:var(--acc)}.lgi:has(input:not(:checked)){opacity:.55}
+.divs{display:inline-flex;gap:10px;font-size:12px;color:var(--muted);margin-left:auto}.divs select{min-height:28px;padding:1px 4px;font-size:13px}
+.chead{align-items:center}
+.evtog{min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:15px}
 #motBox{grid-column:1/-1}.motplot{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px 4px;margin-top:10px}
 .mleg{margin:4px 0}.tog{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted)}.tog input{width:18px;height:18px;margin:0;min-height:0}.tog i{display:inline-block;width:14px;height:3px;border-radius:2px}
 .mcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
@@ -86,13 +90,13 @@ section.out{padding:14px max(2vw,14px) 40px}
 .leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
 .leg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .leg b{font:500 13px "Red Hat Mono";color:var(--ink);margin-left:6px}
-.fig{position:relative;height:170px;touch-action:pan-y}
+.fig{position:relative;height:calc(170px + var(--extra,0px));touch-action:pan-y}
 .fig canvas{position:absolute;inset:0;width:100%;height:100%}
 .hint{font-size:13px;color:var(--muted)}
 textarea{width:100%;min-height:120px;background:#0d1640;color:var(--ink);border:1px solid var(--line);border-radius:6px;font:12px "Red Hat Mono"}
 footer{padding:0 0 30px;color:var(--muted);font-size:13px;max-width:90ch}
 @media(max-width:600px){.tabs{gap:0;padding-inline:6px}.tabs button{padding:0 8px;font-size:14px}.simrow{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:520px){.fig{height:150px}}
+@media(max-width:520px){.fig{height:calc(150px + var(--extra,0px))}}
 </style>
 </head>
 <body>
@@ -116,6 +120,8 @@ footer{padding:0 0 30px;color:var(--muted);font-size:13px;max-width:90ch}
     <div class="tiles" id="tiles"></div>
     <div id="charts"></div>
     <div class="bar" style="margin:6px 0 16px">
+      <label class="tog evtog"><input type="checkbox" id="evLab" checked> Event labels</label>
+      <label class="tog evtog"><input type="checkbox" id="mmLab"> Min/max labels</label>
       <button id="reset">Reset zoom</button>
       <button id="csvCopy">Copy CSV</button>
       <button id="csvDl">Download CSV</button>
@@ -626,7 +632,7 @@ function simulate(p){
   }
   if(lastK<N)for(const key in ch)ch[key]=ch[key].subarray(0,Math.max(lastK+1,1));
   {const kk=Math.max(lastK,0),te=kk*dt;for(let j=0;j<NM;j++)if(mOn(j,te)){const sp=ch['ms'+j][kk];if(sp<0.85)warn.push(`motor “${MS[j].m.name}” is only at ${(sp*100).toFixed(0)}% speed at the end — it has stalled or is still accelerating`)}}
-  return{ch,n:Math.max(lastK+1,1),Ib,dt,p,evs,warn,diverged,Pm0,Efd0,motors:MS.map(o=>({name:o.m.name,ia:o.ia}))}
+  return{ch,n:Math.max(lastK+1,1),Ib,dt,p,evs,warn,diverged,Pm0,Efd0,motors:MS.map(o=>({name:o.m.name,ia:o.ia,tstart:o.m.state==='run'?null:o.m.tstart}))}
 }
 
 // ---------- units ----------
@@ -640,15 +646,50 @@ const CH=[
  {id:'ms',title:'Motor speed',s:[],col:MCOL,pcol:MPRINT,u:()=>['% of synchronous',()=>100]},
  {id:'mi',title:'Motor line current',s:[],col:MCOL,pcol:MPRINT,u:()=>units==='phys'?['A',()=>1]:['× FLA',()=>1]},
 ];
+// ---- per-chart preferences: hidden series, axis divisions; min/max labels ----
+let showMM=false;try{showMM=localStorage.getItem('gen-transient-mm')==='1'}catch(e){}
+let CPREF={};try{CPREF=JSON.parse(localStorage.getItem('gen-transient-chartprefs')||'{}')||{}}catch(e){}
+const cpref=id=>{const p=CPREF[id]||(CPREF[id]={});p.nx=+p.nx||0;p.ny=+p.ny||0;if(!Array.isArray(p.hide))p.hide=[];return p};
+const isHid=(c,k)=>cpref(c.id).hide.includes(k);
+const saveCP=()=>{try{localStorage.setItem('gen-transient-chartprefs',JSON.stringify(CPREF))}catch(e){}};
+function divTicks(a,b,n){const st=(b-a)/n;return{a,b,st,ticks:Array.from({length:n+1},(_,i)=>+(a+i*st).toPrecision(12))}}
+function mmDraw(x,c,X,Y,sc,t0,t1,col,font,ink,bg,g,st){const ev=[...new Set(evList().map(e=>e.t))].filter(t=>t<t1-1e-9).sort((a,b)=>a-b);if(!ev.length)return;
+  const dt=R.dt,n=R.n,fs=parseFloat(font),boxes=[];x.font=font;x.textBaseline='middle';x.textAlign='left';
+  const hit=(a,b,c,d)=>boxes.some(B=>a<B[0]+B[2]&&a+c>B[0]&&b<B[1]+B[3]&&b+d>B[1]);
+  ev.forEach((ta,q)=>{const tb=Math.min(q+1<ev.length?ev[q+1]:t1,t1),wa=Math.max(ta,t0);if(tb<=wa)return;const ia=Math.max(0,Math.round(wa/dt)),ib=Math.min(n-1,Math.round(tb/dt));
+    c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=R.ch[k];let imn=ia,imx=ia;for(let i=ia;i<=ib;i++){if(a[i]<a[imn])imn=i;if(a[i]>a[imx])imx=i}
+      const pts=imn===imx||Math.abs(a[imx]-a[imn])*sc<Math.abs(st)*1e-3?[[imx,true]]:[[imx,true],[imn,false]];
+      for(const [i,up] of pts){const v=a[i]*sc,px=X(i*dt),py=Y(v);x.fillStyle=col(j);x.beginPath();x.arc(px,py,Math.max(3,fs*0.3),0,7);x.fill();
+        const txt=(up?'max ':'min ')+fmt(v,st/100),w=x.measureText(txt).width+8;let ly=py+(up?-1:1)*fs*1.15,lx=px-w/2;
+        if(ly<g.y0+fs*0.8||ly>g.y1-fs*0.8){ly=Math.max(g.y0+fs*0.8,Math.min(g.y1-fs*0.8,py));lx=px+fs*0.6;if(lx+w>g.x1-2)lx=px-fs*0.6-w}lx=Math.max(g.x0+2,Math.min(g.x1-w-2,lx));
+        for(let tries=0;tries<6&&hit(lx,ly-fs*0.7,w,fs*1.4);tries++){const ny=ly+(up?-1:1)*fs*1.5;if(ny<g.y0+fs*0.8||ny>g.y1-fs*0.8)lx=Math.min(g.x1-w-2,lx+w*0.6);else ly=ny}boxes.push([lx,ly-fs*0.7,w,fs*1.4]);
+        x.fillStyle=bg;x.fillRect(lx,ly-fs*0.7,w,fs*1.4);x.fillStyle=ink;x.fillText(txt,lx+4,ly+.5)}})})}
 const COLORS=['--s1','--s2','--s3'];const scol=(c,j)=>c.col?c.col[j%8]:css(COLORS[j]);
-const legHTML=c=>c.s.map((s,j)=>`<span><i style="background:${c.col?c.col[j%8]:'var('+COLORS[j]+')'}"></i>${esc0(s[1]).replace('E_fd','E<sub>fd</sub>').replace('I_fd','I<sub>fd</sub>')}<b data-s="${s[0]}">—</b></span>`).join('');
+const legHTML=c=>c.s.map((s,j)=>{const sw=`<i style="background:${c.col?c.col[j%8]:'var('+COLORS[j]+')'}"></i>${esc0(s[1]).replace('E_fd','E<sub>fd</sub>').replace('I_fd','I<sub>fd</sub>')}<b data-s="${s[0]}">—</b>`;
+  return c.s.length>1?`<label class="lgi"><input type="checkbox" data-lc="${c.id}" data-lk="${s[0]}" ${isHid(c,s[0])?'':'checked'}>${sw}</label>`:`<span>${sw}</span>`}).join('');
+const DIVOPT=[0,2,3,4,5,6,8,10,12,15,20];
+const divHTML=c=>{const P=cpref(c.id);return `<span class="divs">${[['x','Time divisions','X'],['y','Value divisions','Y']].map(([ax,t,l])=>`<label title="${t}">${l} div <select data-dc="${c.id}" data-ax="${ax}" aria-label="${t}">${DIVOPT.map(v=>`<option value="${v}" ${(ax==='x'?P.nx:P.ny)===v?'selected':''}>${v||'Auto'}</option>`).join('')}</select></label>`).join('')}</span>`};
 const esc0=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-$('charts').innerHTML=CH.map(c=>`<div class="chart" id="cw_${c.id}"><div class="chead"><h3>${c.title} <span class="hint" id="u_${c.id}"></span></h3><div class="leg" id="l_${c.id}">${c.s.map((s,j)=>`<span><i style="background:var(${COLORS[j]})"></i>${s[1].replace('E_fd','E<sub>fd</sub>').replace('I_fd','I<sub>fd</sub>')}<b data-s="${s[0]}">—</b></span>`).join('')}</div></div><div class="fig" id="f_${c.id}"><canvas></canvas><canvas></canvas></div></div>`).join('');
+$('charts').innerHTML=CH.map(c=>`<div class="chart" id="cw_${c.id}"><div class="chead"><h3>${c.title} <span class="hint" id="u_${c.id}"></span></h3>${divHTML(c)}<div class="leg" id="l_${c.id}">${legHTML(c)}</div></div><div class="fig" id="f_${c.id}"><canvas></canvas><canvas></canvas></div></div>`).join('');
 
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function nice(lo,hi,n){const span=hi-lo||Math.abs(hi)||1;const raw=span/n,mag=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw);
   const a=Math.floor(lo/st)*st,b=Math.ceil(hi/st)*st,ticks=[];for(let v=a;v<=b+st*1e-6;v+=st)ticks.push(+v.toPrecision(12));return{a,b,ticks,st}}
 const fmt=(v,st)=>{const d=Math.max(0,Math.min(6,-Math.floor(Math.log10(st||1))+(st&&String(st).includes('.25')?1:0)));return v.toFixed(d)};
+// ---- event labels on charts ----
+let showEvLab=true;try{if(localStorage.getItem('gen-transient-evlab')==='0')showEvLab=false}catch(e){}
+const sgn=v=>(v>=0?'+':'−')+Math.abs(+v.toFixed(4));
+function evText(e){const d=e.d>0?(e.type.startsWith('fault')?' ('+Math.round(e.d*1000)+' ms)':' for '+e.d+' s'):'';
+  switch(e.type){case'load':return'Load step '+sgn(e.a)+' MW'+(e.b?' / '+sgn(e.b)+' Mvar':'')+d;case'faultT':return'Fault at gen terminals'+d;case'faultL':return'Fault at load bus'+d;
+    case'vref':return'AVR setpoint '+sgn(e.a)+' pu'+d;case'fref':return'Speed setpoint '+sgn(e.a)+' Hz'+d;case'pref':return'Gov. P setpoint '+sgn(e.a)+' MW'+d}return e.type}
+function evList(){if(!R)return[];const L=R.evs.map(e=>({t:e.t,text:evText(e)}));for(const m of R.motors||[])if(m.tstart!=null)L.push({t:m.tstart,text:m.name+' start'});return L.sort((a,b)=>a.t-b.t)}
+function evLayout(x,font,X,x0,x1,t0,t1,maxRows){x.font=font;const ends=[],items=[];
+  for(const e of evList()){if(e.t<t0-1e-9||e.t>t1+1e-9)continue;const w=x.measureText(e.text).width+8;let px=X(e.t)+2;if(px+w>x1)px=Math.max(x0,X(e.t)-w-2);
+    let r=0;while(r<ends.length&&px<ends[r]+6)r++;if(r>=maxRows)r=maxRows-1;ends[r]=Math.max(ends[r]??-1e9,px+w);items.push({t:e.t,text:e.text,x:px,w,row:r})}
+  return{items,rows:ends.length}}
+function evDraw(x,L,X,y0,y1,rowH,fs,ink,bg,line,top){for(const it of L.items){const yy=top+it.row*rowH,lx=Math.round(X(it.t))+.5;
+    x.strokeStyle=line;x.setLineDash([3,3]);x.beginPath();x.moveTo(lx,yy+rowH-2);x.lineTo(lx,y1);x.stroke();x.setLineDash([]);
+    x.fillStyle=bg;x.fillRect(it.x,yy,it.w,rowH-3);x.fillStyle=ink;x.textAlign='left';x.textBaseline='middle';x.fillText(it.text,it.x+4,yy+(rowH-3)/2+.5)}}
 const PADL=58,PADR=10,PADT=8,PADB=22;
 function geom(c,fig){const W=fig.clientWidth,H=fig.clientHeight;return{W,H,x0:PADL,x1:W-PADR,y0:PADT,y1:H-PADB}}
 function drawChart(c){
@@ -659,12 +700,17 @@ function drawChart(c){
   if(!R)return;
   const sc=uF(R.p,R),ch=R.ch,n=R.n,dt=R.dt;const [t0,t1]=view;
   const i0=Math.max(0,Math.floor(t0/dt)),i1=Math.min(n-1,Math.ceil(t1/dt));
-  let lo=Infinity,hi=-Infinity;for(const [k] of c.s){const a=ch[k];for(let i=i0;i<=i1;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
-  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0;const pad=(hi-lo)*0.08||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;
+  let lo=Infinity,hi=-Infinity;for(const [k] of c.s){if(isHid(c,k))continue;const a=ch[k];for(let i=i0;i<=i1;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
+  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0;const pad=(hi-lo)*(showMM?0.16:0.08)||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;
   let yt=nice(lo,hi,4);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}
   if(c.yv){[lo,hi]=c.yv;yt=nice(lo,hi,4);yt.ticks=yt.ticks.filter(v=>v>=lo-1e-12&&v<=hi+1e-12)}
-  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
+  const CP=cpref(c.id);if(CP.ny)yt=divTicks(lo,hi,CP.ny);
+  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0);const EVF='11px "Red Hat Text",sans-serif',ERH=16;
+  const EL=showEvLab?evLayout(ctx,EVF,X,g.x0,g.x1,t0,t1,4):{items:[],rows:0};const evTop=4;if(EL.rows)g.y0=evTop+EL.rows*ERH+4;{const ex=Math.max(0,g.y0-PADT)+'px';if(fig.style.getPropertyValue('--extra')!==ex)fig.style.setProperty('--extra',ex)}
+  const Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
   c.g={...g,X,Y,lo,hi,sc,t0,t1,st:yt.st};
+  ctx.font=EVF;evDraw(ctx,EL,X,g.y0,g.y1,ERH,11,css('--ink'),css('--panel2'),css('--muted'),evTop);
+  for(const m of R.motors||[])if(m.tstart!=null&&m.tstart>=t0&&m.tstart<=t1){ctx.strokeStyle=css('--line');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(X(m.tstart)+.5,g.y0);ctx.lineTo(X(m.tstart)+.5,g.y1);ctx.stroke();ctx.setLineDash([])}
   // faults shading & event lines
   for(const e of R.evs){if(e.t<t0-1e-9&&!(e.d>0&&e.t+e.d>t0))continue;const isF=e.type.startsWith('fault');
     if(isF&&e.d>0){ctx.fillStyle=css('--fault');const a=X(Math.max(e.t,t0)),b=X(Math.min(e.t+e.d,t1));if(b>a)ctx.fillRect(a,g.y0,Math.max(b-a,1),g.y1-g.y0)}
@@ -672,18 +718,20 @@ function drawChart(c){
   ctx.font='12px "Red Hat Mono",monospace';ctx.fillStyle=css('--muted');ctx.strokeStyle='rgba(166,175,216,.14)';ctx.lineWidth=1;
   ctx.textAlign='right';ctx.textBaseline='middle';
   for(const v of yt.ticks){const y=Math.round(Y(v))+.5;ctx.beginPath();ctx.moveTo(g.x0,y);ctx.lineTo(g.x1,y);ctx.stroke();ctx.fillText(fmt(v,yt.st),g.x0-6,y)}
-  const xt=nice(t0,t1,Math.max(2,Math.floor((g.x1-g.x0)/90)));ctx.textAlign='center';ctx.textBaseline='top';
+  const xt=CP.nx?divTicks(t0,t1,CP.nx):nice(t0,t1,Math.max(2,Math.floor((g.x1-g.x0)/90)));ctx.textAlign='center';ctx.textBaseline='top';
+  if(CP.nx){ctx.save();ctx.strokeStyle='rgba(166,175,216,.14)';for(const v of xt.ticks){const xx=Math.round(X(v))+.5;ctx.beginPath();ctx.moveTo(xx,g.y0);ctx.lineTo(xx,g.y1);ctx.stroke()}ctx.restore()}
   const vis=xt.ticks.filter(v=>v>=t0-1e-9&&v<=t1+1e-9&&X(v)>g.x0+14);
   vis.forEach((v,k)=>{const last=k===vis.length-1;ctx.textAlign=last&&X(v)>g.x1-24?'right':'center';ctx.fillText(fmt(v,xt.st)+(last?' s':''),X(v),g.y1+5)});
   // traces (min/max per pixel column)
   ctx.save();ctx.beginPath();ctx.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);ctx.clip();
   ctx.lineWidth=2;ctx.lineJoin='round';
-  c.s.forEach(([k],j)=>{const a=ch[k];ctx.strokeStyle=scol(c,j);ctx.beginPath();const px=g.x1-g.x0,cnt=i1-i0;
+  c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=ch[k];ctx.strokeStyle=scol(c,j);ctx.beginPath();const px=g.x1-g.x0,cnt=i1-i0;
     if(cnt<=px*2){for(let i=i0;i<=i1;i++){const xx=X(i*dt),yy=Y(a[i]*sc);i===i0?ctx.moveTo(xx,yy):ctx.lineTo(xx,yy)}}
     else{for(let p=0;p<px;p++){const s=i0+Math.floor(p*cnt/px),e=i0+Math.floor((p+1)*cnt/px);let mn=Infinity,mx=-Infinity;for(let i=s;i<=e;i++){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}
       const xx=g.x0+p+.5;p===0?ctx.moveTo(xx,Y(mn*sc)):ctx.lineTo(xx,Y(mn*sc));ctx.lineTo(xx,Y(mx*sc))}}
     ctx.stroke()});
   ctx.restore();
+  if(showMM)mmDraw(ctx,c,X,Y,sc,t0,t1,j=>scol(c,j),'11px "Red Hat Mono",monospace',css('--ink'),css('--panel2'),g,yt.st);
   drawOverlay(c)}
 let drag=null;
 function drawOverlay(c){
@@ -692,8 +740,8 @@ function drawOverlay(c){
   if(drag&&drag.c===c){const zx=Math.abs(drag.px1-drag.px0)>8,zy=Math.abs(drag.py1-drag.py0)>12;const a=zx?g.X(Math.min(drag.a,drag.b)):g.x0,b=zx?g.X(Math.max(drag.a,drag.b)):g.x1,ya=zy?g.Y(Math.max(drag.va,drag.vb)):g.y0,yb=zy?g.Y(Math.min(drag.va,drag.vb)):g.y1;
     ctx.fillStyle='rgba(247,228,99,.12)';ctx.fillRect(a,ya,b-a,yb-ya);ctx.strokeStyle='rgba(247,228,99,.7)';ctx.lineWidth=1;ctx.strokeRect(a+.5,ya+.5,b-a-1,yb-ya-1)}
   const leg=$('l_'+c.id),tt=hoverT??R.ch.t[R.n-1],i=Math.max(0,Math.min(R.n-1,Math.round(tt/R.dt)));
-  c.s.forEach(([k],j)=>{const v=R.ch[k][i]*g.sc;leg.querySelector(`b[data-s="${k}"]`).textContent=fmt(v,g.st/100);
-    if(hoverT!=null){const x=g.X(i*R.dt),y=g.Y(v);ctx.fillStyle=scol(c,j);ctx.strokeStyle=css('--panel');ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,4.5,0,7);ctx.fill();ctx.stroke()}});
+  c.s.forEach(([k],j)=>{const v=R.ch[k][i]*g.sc,hid=isHid(c,k),bEl=leg.querySelector(`b[data-s="${k}"]`);if(bEl)bEl.textContent=hid?'—':fmt(v,g.st/100);
+    if(hoverT!=null&&!hid){const x=g.X(i*R.dt),y=g.Y(v);ctx.fillStyle=scol(c,j);ctx.strokeStyle=css('--panel');ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,4.5,0,7);ctx.fill();ctx.stroke()}});
   if(hoverT!=null){const x=Math.round(g.X(i*R.dt))+.5;ctx.strokeStyle=css('--muted');ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,g.y0);ctx.lineTo(x,g.y1);ctx.stroke();
     ctx.font='12px "Red Hat Mono",monospace';ctx.fillStyle=css('--ink');ctx.textAlign=x>g.x1-70?'right':'left';ctx.textBaseline='top';ctx.fillText(`t=${(i*R.dt).toFixed(3)} s`,x+(x>g.x1-70?-6:6),g.y0+2)}
 }
@@ -710,6 +758,11 @@ CH.forEach(c=>{const fig=$('f_'+c.id),ov=fig.querySelectorAll('canvas')[1];
   new ResizeObserver(()=>drawChart(c)).observe(fig)});
 function resetView(){CH.forEach(c=>c.yv=null);if(R){view=[0,R.ch.t[R.n-1]||R.p.tEnd];drawAll()}}
 $('reset').onclick=resetView;
+$('mmLab').checked=showMM;$('mmLab').onchange=e=>{showMM=e.target.checked;try{localStorage.setItem('gen-transient-mm',showMM?'1':'0')}catch(_){}drawAll()};
+$('charts').addEventListener('change',e=>{const d=e.target.dataset;if(!d)return;
+  if(d.lc){const c=CH.find(x=>x.id===d.lc),P=cpref(d.lc);P.hide=P.hide.filter(k=>k!==d.lk);if(!e.target.checked)P.hide.push(d.lk);saveCP();drawChart(c)}
+  else if(d.dc){const c=CH.find(x=>x.id===d.dc),P=cpref(d.dc);P[d.ax==='x'?'nx':'ny']=+e.target.value;saveCP();drawChart(c)}});
+$('evLab').checked=showEvLab;$('evLab').onchange=e=>{showEvLab=e.target.checked;try{localStorage.setItem('gen-transient-evlab',showEvLab?'1':'0')}catch(_){}drawAll()};
 
 // ---------- results ----------
 function tileData(){
@@ -815,22 +868,25 @@ function loadJsPdf(){return jsPdfP||(jsPdfP=new Promise((res,rej)=>{if(window.js
 const PRINT=['#17767b','#8f720a','#5b3fd6'];
 function printChart(c,W,H){const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
   x.fillStyle='#fff';x.fillRect(0,0,W,H);const [uLab,uF]=c.u(),sc=uF(R.p,R),ch=R.ch,n=R.n,dt=R.dt,t0=0,t1=ch.t[n-1]||R.p.tEnd;
-  const g={x0:110,x1:W-24,y0:64,y1:H-50};let lo=Infinity,hi=-Infinity;for(const [k] of c.s){const a=ch[k];for(let i=0;i<n;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
-  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0,pad=(hi-lo)*0.08||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;const yt=nice(lo,hi,5);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}
-  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0),Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
+  const g={x0:110,x1:W-24,y0:64,y1:H-50},CP=cpref(c.id);let lo=Infinity,hi=-Infinity;for(const [k] of c.s){if(isHid(c,k))continue;const a=ch[k];for(let i=0;i<n;i++){const v=a[i]*sc;if(v<lo)lo=v;if(v>hi)hi=v}}
+  if(!isFinite(lo)){lo=0;hi=1}const pos=lo>=0,pad=(hi-lo)*(showMM?0.16:0.08)||Math.abs(hi)*0.02||0.1;lo-=pad;hi+=pad;if(pos&&lo<0)lo=0;let yt=nice(lo,hi,5);lo=yt.a;hi=yt.b;if(pos&&lo<0){lo=0;yt.ticks=yt.ticks.filter(v=>v>=0)}if(CP.ny)yt=divTicks(lo,hi,CP.ny);
+  const X=t=>g.x0+(t-t0)/(t1-t0)*(g.x1-g.x0);const PEF='19px Helvetica,Arial,sans-serif',PRH=28;const PL=showEvLab?evLayout(x,PEF,X,g.x0,g.x1,t0,t1,4):{items:[],rows:0};if(PL.rows)g.y0=56+PL.rows*PRH+6;
+  const Y=v=>g.y1-(v-lo)/(hi-lo)*(g.y1-g.y0);
   x.fillStyle='#111';x.font='bold 26px Helvetica,Arial,sans-serif';x.textBaseline='alphabetic';x.textAlign='left';x.fillText(c.title.replace(/<\/?sub>/g,'')+'  ('+uLab+')',g.x0,34);
-  let lx=W-24;x.font='22px Helvetica,Arial,sans-serif';x.textAlign='right';for(let j=c.s.length-1;j>=0;j--){const lab=String(c.s[j][1]).replace('_','');x.fillStyle='#333';x.fillText(lab,lx,34);lx-=x.measureText(lab).width+10;x.fillStyle=(c.pcol||PRINT)[j%8];x.fillRect(lx-26,26,26,5);lx-=44}
+  let lx=W-24;x.font='22px Helvetica,Arial,sans-serif';x.textAlign='right';for(let j=c.s.length-1;j>=0;j--){if(isHid(c,c.s[j][0]))continue;const lab=String(c.s[j][1]).replace('_','');x.fillStyle='#333';x.fillText(lab,lx,34);lx-=x.measureText(lab).width+10;x.fillStyle=(c.pcol||PRINT)[j%8];x.fillRect(lx-26,26,26,5);lx-=44}
+  x.font=PEF;evDraw(x,PL,X,g.y0,g.y1,PRH,19,'#222','#eef0f6','#999',56);
   for(const e of R.evs){if(e.type.startsWith('fault')&&e.d>0){x.fillStyle='rgba(220,60,40,.12)';x.fillRect(X(e.t),g.y0,Math.max(X(e.t+e.d)-X(e.t),2),g.y1-g.y0)}
     if(e.t>=t0&&e.t<=t1){x.strokeStyle='#bbb';x.setLineDash([6,6]);x.beginPath();x.moveTo(X(e.t),g.y0);x.lineTo(X(e.t),g.y1);x.stroke();x.setLineDash([])}}
   x.strokeStyle='#e3e3e3';x.lineWidth=2;x.fillStyle='#444';x.font='20px Helvetica,Arial,sans-serif';x.textAlign='right';x.textBaseline='middle';
   for(const v of yt.ticks){const y=Y(v);x.beginPath();x.moveTo(g.x0,y);x.lineTo(g.x1,y);x.stroke();x.fillText(fmt(v,yt.st),g.x0-12,y)}
-  const xt=nice(t0,t1,8);x.textAlign='center';x.textBaseline='top';for(const v of xt.ticks)if(v>=t0&&v<=t1+1e-9)x.fillText(fmt(v,xt.st),X(v),g.y1+10);
+  const xt=CP.nx?divTicks(t0,t1,CP.nx):nice(t0,t1,8);x.textAlign='center';x.textBaseline='top';for(const v of xt.ticks)if(v>=t0&&v<=t1+1e-9){x.fillText(fmt(v,xt.st),X(v),g.y1+10);if(CP.nx){x.strokeStyle='#e3e3e3';x.beginPath();x.moveTo(X(v),g.y0);x.lineTo(X(v),g.y1);x.stroke()}}
   x.textAlign='right';x.fillText('time (s)',g.x1,g.y1+30);x.strokeStyle='#888';x.lineWidth=2;x.strokeRect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);
   x.lineWidth=3;x.lineJoin='round';const px=Math.floor(g.x1-g.x0);
-  c.s.forEach(([k],j)=>{const a=ch[k];x.strokeStyle=(c.pcol||PRINT)[j%8];x.beginPath();
+  c.s.forEach(([k],j)=>{if(isHid(c,k))return;const a=ch[k];x.strokeStyle=(c.pcol||PRINT)[j%8];x.beginPath();
     if(n<=px*2){for(let i=0;i<n;i++){const xx=X(i*dt),yy=Y(a[i]*sc);i?x.lineTo(xx,yy):x.moveTo(xx,yy)}}
     else for(let p=0;p<px;p++){const s=Math.floor(p*(n-1)/px),e=Math.floor((p+1)*(n-1)/px);let mn=Infinity,mx=-Infinity;for(let i=s;i<=e;i++){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const xx=g.x0+p+.5;p?x.lineTo(xx,Y(mn*sc)):x.moveTo(xx,Y(mn*sc));x.lineTo(xx,Y(mx*sc))}
     x.stroke()});
+  if(showMM)mmDraw(x,c,X,Y,sc,t0,t1,j=>(c.pcol||PRINT)[j%8],'18px Helvetica,Arial,sans-serif','#222','rgba(255,255,255,.9)',g,yt.st);
   return cv.toDataURL('image/jpeg',0.9)}
 const pdfTxt=s=>String(s??'').replace(/<\/?sub>/g,'').replace(/Ω/g,'ohm').replace(/θ/g,'theta ').replace(/[−–—]/g,'-').replace(/·/g,'-').replace(/[“”]/g,'"').replace(/’/g,"'").replace(/…/g,'...').replace(/→/g,'->').replace(/Δ/g,'delta ').replace(/[^\x09\x0a\x0d\x20-\x7e\xa0-\xff]/g,'');
 async function exportPdf(say){
