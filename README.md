@@ -2,7 +2,12 @@
 
 A single-page browser tool for simulating the transient performance of a synchronous generator supplying an islanded system (microgrid). There is no build step and no server.
 
-The current release is **`transient-analysis_RevA.html`**. `index.html` redirects to it, so the GitHub Pages root link always opens the current revision.
+The current release is **`transient-analysis_RevB.html`**. `index.html` redirects to it, so the GitHub Pages root link always opens the current revision. Earlier revisions stay in the repository (`transient-analysis_RevA.html`).
+
+| Revision | Changes |
+|---|---|
+| B | Min/max labels placed clear of the plotted data, with leader arrows where needed; independent per-chart Min and Max toggles |
+| A | First release |
 
 ## What it models
 
